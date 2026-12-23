@@ -17,6 +17,35 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Queue worker and dashboard at /horizon (restart after changing job code)
+  horizon:
+    extends:
+      service: app
+    command: php artisan horizon
+    healthcheck:
+      test: ["CMD", "php", "artisan", "horizon:status"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
+    # Lets a running job finish (Horizon's job timeout is 60s)
+    stop_grace_period: 70s
+
+  # Runs scheduled tasks from routes/console.php
+  scheduler:
+    extends:
+      service: app
+    command: php artisan schedule:work
+    init: true
+
+  # Catches outgoing email, inbox at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35
+    ports:
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
+
   # Nuxt frontend
   web-dev:
     image: node:22-alpine

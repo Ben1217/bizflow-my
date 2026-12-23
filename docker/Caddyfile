@@ -1,7 +1,7 @@
 
 :80 {
     # Forward Laravel API requests to the backend
-    @laravel path /api* /auth* /up
+    @laravel path /api* /auth* /horizon* /up
 
     handle @laravel {
         reverse_proxy app:8000
