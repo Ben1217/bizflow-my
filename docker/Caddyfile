@@ -1,0 +1,19 @@
+
+:80 {
+    # Forward Laravel API requests to the backend
+    @laravel path /api* /auth* /up
+
+    handle @laravel {
+        reverse_proxy app:8000
+    }
+
+    # Temporary Laravel welcome page
+    handle_path /laravel* {
+        reverse_proxy app:8000
+    }
+
+    # Everything else goes to Nuxt
+    handle {
+        reverse_proxy web-dev:3000
+    }
+}
