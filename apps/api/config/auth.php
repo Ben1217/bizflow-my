@@ -33,13 +33,14 @@ return [
     | users are actually retrieved out of your database or other storage
     | system used by the application. Typically, Eloquent is utilized.
     |
-    | Supported: "session"
+    | Supported: "session", "dev" (every request runs as the seeded Owner;
+    | the application refuses to start with it in production)
     |
     */
 
     'guards' => [
         'web' => [
-            'driver' => 'session',
+            'driver' => env('AUTH_DRIVER', 'session'),
             'provider' => 'users',
         ],
     ],

@@ -2,9 +2,14 @@
 
 namespace Database\Seeders;
 
+use App\Auth\DevelopmentActor;
+use App\Enums\CompanyRole;
+use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -15,11 +20,17 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        DB::transaction(function (): void {
+            // Nobody logs in with this account, so its password is random and never shown.
+            $owner = User::firstOrCreate(
+                ['email' => DevelopmentActor::EMAIL],
+                ['name' => 'Demo Owner', 'password' => Str::random(40)],
+            );
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+            if ($owner->companies()->doesntExist()) {
+                $company = Company::create(['name' => 'Demo Company Sdn. Bhd.']);
+                $owner->companies()->attach($company, ['role' => CompanyRole::Owner]);
+            }
+        });
     }
 }
