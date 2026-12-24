@@ -46,6 +46,18 @@ services:
       - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
+  # Fake LHDN MyInvois server, token call only
+  fake-myinvois:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./apps/fake-myinvois:/app:ro
+    command: node server.mjs
+    init: true
+    ports:
+      - "127.0.0.1:8090:8000"
+    restart: unless-stopped
+
   # Nuxt frontend
   web-dev:
     image: node:22-alpine

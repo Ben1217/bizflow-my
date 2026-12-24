@@ -2,12 +2,22 @@
 const menuItems = [
   { label: 'System health', to: '/' },
 ]
+
+const { data, error } = useCurrentUser()
+
+const userLabel = computed(() => {
+  if (error.value) {
+    return error.value.status === 401 ? 'Not signed in' : 'User unavailable'
+  }
+  return data.value?.data.user.name ?? 'Loading…'
+})
 </script>
 
 <template>
   <div class="layout">
     <header class="top-bar">
-      InvoiceDesk
+      <span>InvoiceDesk</span>
+      <span class="user-name">{{ userLabel }}</span>
     </header>
     <nav
       class="side-menu"
@@ -45,10 +55,20 @@ body {
 }
 
 .top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
   padding: 1rem;
   border-bottom: 1px solid #d1d5db;
   background: #fff;
   font-weight: 600;
+}
+
+.user-name {
+  min-width: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .side-menu {
