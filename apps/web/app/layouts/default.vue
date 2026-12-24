@@ -1,0 +1,113 @@
+<script setup lang="ts">
+const menuItems = [
+  { label: 'System health', to: '/' },
+]
+</script>
+
+<template>
+  <div class="layout">
+    <header class="top-bar">
+      InvoiceDesk
+    </header>
+    <nav
+      class="side-menu"
+      aria-label="Main"
+    >
+      <NuxtLink
+        v-for="item in menuItems"
+        :key="item.to"
+        :to="item.to"
+        class="menu-link"
+      >
+        {{ item.label }}
+      </NuxtLink>
+    </nav>
+    <main class="content">
+      <slot />
+    </main>
+  </div>
+</template>
+
+<style>
+body {
+  margin: 0;
+  color: #1f2937;
+  background: #f9fafb;
+  font-family: system-ui, sans-serif;
+}
+</style>
+
+<style scoped>
+.layout {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  min-height: 100vh;
+}
+
+.top-bar {
+  padding: 1rem;
+  border-bottom: 1px solid #d1d5db;
+  background: #fff;
+  font-weight: 600;
+}
+
+.side-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border-bottom: 1px solid #d1d5db;
+  background: #fff;
+}
+
+.menu-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 0.375rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.menu-link:hover {
+  background: #f3f4f6;
+}
+
+.menu-link:focus-visible {
+  outline: 2px solid #1d4ed8;
+}
+
+.menu-link[aria-current='page'] {
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-weight: 600;
+}
+
+.content {
+  min-width: 0;
+  padding: 1rem;
+}
+
+@media (min-width: 768px) {
+  .layout {
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 14rem 1fr;
+  }
+
+  .top-bar {
+    grid-column: 1 / -1;
+  }
+
+  .side-menu {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    border-right: 1px solid #d1d5db;
+    border-bottom: 0;
+  }
+
+  .content {
+    padding: 1.5rem;
+  }
+}
+</style>
