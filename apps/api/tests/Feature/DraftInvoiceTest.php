@@ -107,8 +107,10 @@ test('creates a draft with everything filled in', function () {
         'version' => 1,
         'issue_date' => null,
         ...$header,
+        'customer_name' => $customer->name,
         'lines' => [[
             ...$line,
+            'product_sku' => $product->sku,
             'quantity' => '3.0000', 'unit_price' => '19.9000', 'discount' => '0.00',
             'tax_name' => 'Service tax 8%', 'tax_type_code' => '02', 'tax_percentage' => '8.00',
             'tax_exemption_reason' => null,
@@ -125,6 +127,20 @@ test('creates a draft with everything filled in', function () {
     $this->assertDatabaseHas('sales_documents', [
         'id' => $response->json('data.id'), 'company_id' => $this->company->id, 'created_by' => $this->user->id,
     ]);
+});
+
+test('opening a draft takes as many queries for many lines as for one', function () {
+    $line = fn (): array => invoiceLine(['product_id' => productIn($this->company)->id]);
+    $queriesFor = function (int $lines) use ($line): int {
+        $id = $this->postJson($this->url, invoice(['lines' => array_map($line, range(1, $lines))]))->json('data.id');
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson("{$this->url}/{$id}")->assertOk()->assertJsonCount($lines, 'data.lines');
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($queriesFor(5))->toBe($queriesFor(1));
 });
 
 test('an unfinished draft can be saved', function () {

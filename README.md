@@ -54,7 +54,7 @@ GitHub runs the same checks on every push.
 - Customers, with search and encrypted ID numbers
 - Products, with exact prices, LHDN classification codes and a default tax rate
 - Stock levels, changed only by movements that are kept as a history
-- Draft invoices with totals from the server, through the API only
+- Draft invoices, with an editor that works by keyboard and totals from the server
 - Each company sees only its own data
 
-Not built yet: invoice screens, issuing invoices, PDF files, payments, sending to LHDN, a dashboard, and login.
+Not built yet: the invoice list, issuing invoices, PDF files, payments, sending to LHDN, a dashboard, and login.

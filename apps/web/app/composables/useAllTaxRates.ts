@@ -3,6 +3,8 @@ import type { Paged } from './usePagedList'
 export interface TaxRateOption {
   id: string
   name: string
+  tax_type_code: string
+  percentage: string
 }
 
 // The server sends tax rates in pages, but a choice list needs them all.

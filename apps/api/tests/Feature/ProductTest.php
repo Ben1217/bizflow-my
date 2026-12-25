@@ -197,6 +197,8 @@ test('lists products by name in pages, with the name of their tax rate', functio
         ->assertJsonCount(20, 'data')
         ->assertJsonPath('data.0.name', 'Product 01')
         ->assertJsonPath('data.0.default_tax_rate', 'Service Tax 8%')
+        ->assertJsonPath('data.0.default_tax_rate_id', $rate->id)
+        ->assertJsonPath('data.0.classification_code', '022')
         ->assertJsonPath('meta.total', 21)
         ->assertJsonPath('meta.last_page', 2);
     $this->getJson("{$this->url}?page=2")

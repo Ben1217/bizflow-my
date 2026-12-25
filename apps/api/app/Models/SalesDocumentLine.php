@@ -6,6 +6,7 @@ use App\Enums\TaxType;
 use App\Tenancy\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property TaxType|null $tax_type_code
@@ -15,6 +16,14 @@ use Illuminate\Database\Eloquent\Model;
 class SalesDocumentLine extends Model
 {
     use BelongsToCompany, HasUlids;
+
+    /**
+     * @return BelongsTo<Product, $this>
+     */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class);
+    }
 
     /**
      * @return array<string, string>

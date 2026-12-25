@@ -2,7 +2,7 @@
 const { name, errors, hint, type = 'text' } = defineProps<{
   name: string
   label: string
-  type?: 'text' | 'tel' | 'email' | 'number' | 'select' | 'checkbox'
+  type?: 'text' | 'tel' | 'email' | 'number' | 'date' | 'select' | 'checkbox' | 'textarea'
   options?: { value: string, label: string }[]
   errors?: string[]
   hint?: string
@@ -65,6 +65,16 @@ const describedBy = computed(() => {
       :aria-invalid="errors ? true : undefined"
       :aria-describedby="describedBy"
     >
+    <textarea
+      v-else-if="type === 'textarea'"
+      :id="name"
+      v-model="textModel"
+      rows="4"
+      :required="required"
+      :maxlength="maxlength"
+      :aria-invalid="errors ? true : undefined"
+      :aria-describedby="describedBy"
+    />
     <input
       v-else
       :id="name"
@@ -122,7 +132,8 @@ label {
 }
 
 input,
-select {
+select,
+textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -133,6 +144,10 @@ select {
   font: inherit;
 }
 
+textarea {
+  padding: 0.75rem;
+}
+
 input[type='checkbox'] {
   width: 1.5rem;
   min-height: 1.5rem;
@@ -140,7 +155,8 @@ input[type='checkbox'] {
 }
 
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 2px solid #1d4ed8;
 }
 
