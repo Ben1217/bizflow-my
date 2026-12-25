@@ -38,8 +38,8 @@ function listOf(data: unknown[], currentPage = 1, lastPage = 1) {
   return { data, meta: { current_page: currentPage, last_page: lastPage, total: data.length } }
 }
 
-async function mountPage(page: typeof ListPage, route: string) {
-  const wrapper = await mountSuspended(page, { route })
+async function mountPage(page: typeof ListPage, route: string, options: { attachTo?: HTMLElement } = {}) {
+  const wrapper = await mountSuspended(page, { route, ...options })
   await vi.waitFor(() => expect(wrapper.text()).not.toContain('Loading'))
   await flushPromises()
   return wrapper
@@ -151,7 +151,9 @@ test('creates a tax rate and returns to the list', async () => {
 
 test('edits a tax rate with the same form, and drops the reason when it is no longer exempt', async () => {
   let body: unknown
-  handlers.show.mockReturnValue({ data: { ...rate, is_exempt: true, exemption_reason: 'Old reason' } })
+  handlers.show.mockReturnValue({
+    data: { ...rate, tax_type_code: 'E', is_exempt: true, exemption_reason: 'Old reason' },
+  })
   handlers.replace.mockImplementation(async (event) => {
     body = await readBody(event)
     return { data: rate }
@@ -159,6 +161,7 @@ test('edits a tax rate with the same form, and drops the reason when it is no lo
   const page = await mountPage(EditPage, `${pagePath}/${rate.id}`)
   expect(field(page, 'Reason for exemption').element.value).toBe('Old reason')
 
+  await field(page, 'Tax type').setValue('02')
   await field(page, 'Exempt from tax').setValue(false)
   await page.get('form').trigger('submit')
 
@@ -177,8 +180,10 @@ test('shows each server error beside its own field and keeps the input', async (
     },
   }))
   const page = await mountPage(NewPage, `${pagePath}/new`)
+  await field(page, 'Tax type').setValue('E')
   await field(page, 'Percentage').setValue('101')
   await field(page, 'Exempt from tax').setValue(true)
+  await field(page, 'Reason for exemption').setValue('Certificate 1')
 
   await page.get('form').trigger('submit')
 
@@ -188,6 +193,43 @@ test('shows each server error beside its own field and keeps the input', async (
   expect(errorBeside(page, 'Tax type')).toBeUndefined()
   expect(field(page, 'Percentage').element.value).toBe('101')
   expect(navigate).not.toHaveBeenCalled()
+})
+
+test.each([
+  {
+    rule: 'tax type E needs the exempt flag',
+    type: 'E', isExempt: false, reason: undefined,
+    wrongField: 'Exempt from tax', message: 'Tax type E (Tax exemption) must be marked as exempt.',
+  },
+  {
+    rule: 'the exempt flag needs tax type E',
+    type: '02', isExempt: true, reason: 'Certificate 1',
+    wrongField: 'Tax type', message: 'An exempt tax rate must use tax type E (Tax exemption).',
+  },
+  {
+    rule: 'an exempt rate needs a reason',
+    type: 'E', isExempt: true, reason: '  ',
+    wrongField: 'Reason for exemption', message: 'An exempt tax rate needs a reason.',
+  },
+])('checks before sending that $rule', async ({ type, isExempt, reason, wrongField, message }) => {
+  const page = await mountPage(NewPage, `${pagePath}/new`, { attachTo: document.body })
+  await field(page, 'Name').setValue('Exempt buyer')
+  await field(page, 'Tax type').setValue(type)
+  await field(page, 'Percentage').setValue('8')
+  await field(page, 'Exempt from tax').setValue(isExempt)
+  if (reason !== undefined) {
+    await field(page, 'Reason for exemption').setValue(reason)
+  }
+
+  await page.get('form').trigger('submit')
+
+  await vi.waitFor(() => expect(errorBeside(page, wrongField)).toBe(message))
+  expect(page.findAll('[aria-invalid="true"]')).toHaveLength(1)
+  expect(page.get('[role="alert"]').text()).toBe('The tax rate was not saved. Check the marked fields.')
+  await vi.waitFor(() => expect(document.activeElement).toBe(field(page, wrongField).element))
+  expect(field(page, 'Percentage').element.value).toBe('8')
+  expect(handlers.create).not.toHaveBeenCalled()
+  page.unmount()
 })
 
 test('says a tax rate was not found', async () => {
