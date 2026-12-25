@@ -9,6 +9,8 @@ export const taxTypes = [
   { value: 'E', label: 'Tax exemption' },
 ]
 
+export const EXEMPT_TAX_TYPE = 'E'
+
 export function taxTypeLabel(code: string) {
   return taxTypes.find(type => type.value === code)?.label ?? code
 }

@@ -1,8 +1,6 @@
 import type { TaxRateFields } from '~/components/TaxRateForm.vue'
 import type { FieldErrors } from '~/composables/useRecordRequests'
 
-const EXEMPT_TAX_TYPE = 'E'
-
 /**
  * An exempt rate, LHDN's tax type E, 0% and a reason always go together.
  * The server has the final say, with the same rules and messages in SaveTaxRateRequest.php.

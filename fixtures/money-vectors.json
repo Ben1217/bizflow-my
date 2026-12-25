@@ -1,0 +1,928 @@
+[
+  {
+    "name": "one line with 8% service tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "100.00", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "8.00", "total": "108.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "100.00", "tax": "8.00"}
+      ],
+      "total_excluding_tax": "100.00",
+      "total_tax": "8.00",
+      "total_including_tax": "108.00",
+      "rounding": "0.00",
+      "total_payable": "108.00"
+    }
+  },
+  {
+    "name": "quantity times price, tax rounded up",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "3", "unit_price": "19.90", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "59.70", "discount": "0.00", "taxable": "59.70", "tax": "4.78", "total": "64.48"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "59.70", "tax": "4.78"}
+      ],
+      "total_excluding_tax": "59.70",
+      "total_tax": "4.78",
+      "total_including_tax": "64.48",
+      "rounding": "0.00",
+      "total_payable": "64.48"
+    }
+  },
+  {
+    "name": "the discount comes off before tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "2", "unit_price": "50.00", "discount": "10.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.00", "discount": "10.00", "taxable": "90.00", "tax": "7.20", "total": "97.20"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "90.00", "tax": "7.20"}
+      ],
+      "total_excluding_tax": "90.00",
+      "total_tax": "7.20",
+      "total_including_tax": "97.20",
+      "rounding": "0.00",
+      "total_payable": "97.20"
+    }
+  },
+  {
+    "name": "tax type not applicable",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "250.00", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "250.00", "discount": "0.00", "taxable": "250.00", "tax": "0.00", "total": "250.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "250.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "250.00",
+      "total_tax": "0.00",
+      "total_including_tax": "250.00",
+      "rounding": "0.00",
+      "total_payable": "250.00"
+    }
+  },
+  {
+    "name": "an exempt line has no tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "500.00", "discount": "0.00", "tax_type_code": "E", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "500.00", "discount": "0.00", "taxable": "500.00", "tax": "0.00", "total": "500.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "E", "taxable": "500.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "500.00",
+      "total_tax": "0.00",
+      "total_including_tax": "500.00",
+      "rounding": "0.00",
+      "total_payable": "500.00"
+    }
+  },
+  {
+    "name": "an exempt line has no tax even with a percentage",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "100.00", "discount": "0.00", "tax_type_code": "E", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "0.00", "total": "100.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "E", "taxable": "100.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "100.00",
+      "total_tax": "0.00",
+      "total_including_tax": "100.00",
+      "rounding": "0.00",
+      "total_payable": "100.00"
+    }
+  },
+  {
+    "name": "tax of 0.025 rounds up",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.25", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.25", "discount": "0.00", "taxable": "0.25", "tax": "0.03", "total": "0.28"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "0.25", "tax": "0.03"}
+      ],
+      "total_excluding_tax": "0.25",
+      "total_tax": "0.03",
+      "total_including_tax": "0.28",
+      "rounding": "0.00",
+      "total_payable": "0.28"
+    }
+  },
+  {
+    "name": "tax of 0.045 rounds up, not to the even digit",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.45", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.45", "discount": "0.00", "taxable": "0.45", "tax": "0.05", "total": "0.50"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "0.45", "tax": "0.05"}
+      ],
+      "total_excluding_tax": "0.45",
+      "total_tax": "0.05",
+      "total_including_tax": "0.50",
+      "rounding": "0.00",
+      "total_payable": "0.50"
+    }
+  },
+  {
+    "name": "tax of 0.024 rounds down",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.24", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.24", "discount": "0.00", "taxable": "0.24", "tax": "0.02", "total": "0.26"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "0.24", "tax": "0.02"}
+      ],
+      "total_excluding_tax": "0.24",
+      "total_tax": "0.02",
+      "total_including_tax": "0.26",
+      "rounding": "0.00",
+      "total_payable": "0.26"
+    }
+  },
+  {
+    "name": "gross of 10.0050 rounds up",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.0050", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.01", "discount": "0.00", "taxable": "10.01", "tax": "0.00", "total": "10.01"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.01", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.01",
+      "total_tax": "0.00",
+      "total_including_tax": "10.01",
+      "rounding": "0.00",
+      "total_payable": "10.01"
+    }
+  },
+  {
+    "name": "gross of 10.0049 rounds down",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.0049", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.00", "discount": "0.00", "taxable": "10.00", "tax": "0.00", "total": "10.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.00",
+      "total_tax": "0.00",
+      "total_including_tax": "10.00",
+      "rounding": "0.00",
+      "total_payable": "10.00"
+    }
+  },
+  {
+    "name": "gross of 1.005, which a float stores as slightly less",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "1.005", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "1.01", "discount": "0.00", "taxable": "1.01", "tax": "0.00", "total": "1.01"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "1.01", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "1.01",
+      "total_tax": "0.00",
+      "total_including_tax": "1.01",
+      "rounding": "0.00",
+      "total_payable": "1.01"
+    }
+  },
+  {
+    "name": "three times 0.10, which a float cannot store",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "3", "unit_price": "0.10", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.30", "discount": "0.00", "taxable": "0.30", "tax": "0.02", "total": "0.32"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "0.30", "tax": "0.02"}
+      ],
+      "total_excluding_tax": "0.30",
+      "total_tax": "0.02",
+      "total_including_tax": "0.32",
+      "rounding": "0.00",
+      "total_payable": "0.32"
+    }
+  },
+  {
+    "name": "tax is calculated from the rounded gross",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "6.2450", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "6.25", "discount": "0.00", "taxable": "6.25", "tax": "0.63", "total": "6.88"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "6.25", "tax": "0.63"}
+      ],
+      "total_excluding_tax": "6.25",
+      "total_tax": "0.63",
+      "total_including_tax": "6.88",
+      "rounding": "0.00",
+      "total_payable": "6.88"
+    }
+  },
+  {
+    "name": "quantity with decimals",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1.2500", "unit_price": "7.9900", "discount": "0.00", "tax_type_code": "02", "percentage": "6.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "9.99", "discount": "0.00", "taxable": "9.99", "tax": "0.60", "total": "10.59"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "9.99", "tax": "0.60"}
+      ],
+      "total_excluding_tax": "9.99",
+      "total_tax": "0.60",
+      "total_including_tax": "10.59",
+      "rounding": "0.00",
+      "total_payable": "10.59"
+    }
+  },
+  {
+    "name": "price with four decimals",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1000", "unit_price": "0.0125", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "12.50", "discount": "0.00", "taxable": "12.50", "tax": "1.00", "total": "13.50"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "12.50", "tax": "1.00"}
+      ],
+      "total_excluding_tax": "12.50",
+      "total_tax": "1.00",
+      "total_including_tax": "13.50",
+      "rounding": "0.00",
+      "total_payable": "13.50"
+    }
+  },
+  {
+    "name": "the discount takes off the whole line",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "30.00", "discount": "30.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "30.00", "discount": "30.00", "taxable": "0.00", "tax": "0.00", "total": "0.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "0.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "0.00",
+      "total_tax": "0.00",
+      "total_including_tax": "0.00",
+      "rounding": "0.00",
+      "total_payable": "0.00"
+    }
+  },
+  {
+    "name": "a line too small to charge",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "0.0100", "unit_price": "0.4000", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.00", "discount": "0.00", "taxable": "0.00", "tax": "0.00", "total": "0.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "0.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "0.00",
+      "total_tax": "0.00",
+      "total_including_tax": "0.00",
+      "rounding": "0.00",
+      "total_payable": "0.00"
+    }
+  },
+  {
+    "name": "a free line",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.00", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.00", "discount": "0.00", "taxable": "0.00", "tax": "0.00", "total": "0.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "0.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "0.00",
+      "total_tax": "0.00",
+      "total_including_tax": "0.00",
+      "rounding": "0.00",
+      "total_payable": "0.00"
+    }
+  },
+  {
+    "name": "a discount of 0.005 rounds up",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.00", "discount": "0.005", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.00", "discount": "0.01", "taxable": "9.99", "tax": "0.80", "total": "10.79"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "9.99", "tax": "0.80"}
+      ],
+      "total_excluding_tax": "9.99",
+      "total_tax": "0.80",
+      "total_including_tax": "10.79",
+      "rounding": "0.00",
+      "total_payable": "10.79"
+    }
+  },
+  {
+    "name": "5% sales tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "49.90", "discount": "0.00", "tax_type_code": "01", "percentage": "5.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "49.90", "discount": "0.00", "taxable": "49.90", "tax": "2.50", "total": "52.40"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "49.90", "tax": "2.50"}
+      ],
+      "total_excluding_tax": "49.90",
+      "total_tax": "2.50",
+      "total_including_tax": "52.40",
+      "rounding": "0.00",
+      "total_payable": "52.40"
+    }
+  },
+  {
+    "name": "10% sales tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "3", "unit_price": "33.33", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "99.99", "discount": "0.00", "taxable": "99.99", "tax": "10.00", "total": "109.99"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "99.99", "tax": "10.00"}
+      ],
+      "total_excluding_tax": "99.99",
+      "total_tax": "10.00",
+      "total_including_tax": "109.99",
+      "rounding": "0.00",
+      "total_payable": "109.99"
+    }
+  },
+  {
+    "name": "6% service tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "88.88", "discount": "0.00", "tax_type_code": "02", "percentage": "6.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "88.88", "discount": "0.00", "taxable": "88.88", "tax": "5.33", "total": "94.21"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "88.88", "tax": "5.33"}
+      ],
+      "total_excluding_tax": "88.88",
+      "total_tax": "5.33",
+      "total_including_tax": "94.21",
+      "rounding": "0.00",
+      "total_payable": "94.21"
+    }
+  },
+  {
+    "name": "percentage with decimals",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "100.40", "discount": "0.00", "tax_type_code": "02", "percentage": "6.25"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.40", "discount": "0.00", "taxable": "100.40", "tax": "6.28", "total": "106.68"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "100.40", "tax": "6.28"}
+      ],
+      "total_excluding_tax": "100.40",
+      "total_tax": "6.28",
+      "total_including_tax": "106.68",
+      "rounding": "0.00",
+      "total_payable": "106.68"
+    }
+  },
+  {
+    "name": "100% tax",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "12.34", "discount": "0.00", "tax_type_code": "04", "percentage": "100.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "12.34", "discount": "0.00", "taxable": "12.34", "tax": "12.34", "total": "24.68"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "04", "taxable": "12.34", "tax": "12.34"}
+      ],
+      "total_excluding_tax": "12.34",
+      "total_tax": "12.34",
+      "total_including_tax": "24.68",
+      "rounding": "0.00",
+      "total_payable": "24.68"
+    }
+  },
+  {
+    "name": "tax is rounded on each line, not on the total",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.25", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "1", "unit_price": "0.25", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "1", "unit_price": "0.25", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.25", "discount": "0.00", "taxable": "0.25", "tax": "0.03", "total": "0.28"},
+        {"gross": "0.25", "discount": "0.00", "taxable": "0.25", "tax": "0.03", "total": "0.28"},
+        {"gross": "0.25", "discount": "0.00", "taxable": "0.25", "tax": "0.03", "total": "0.28"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "0.75", "tax": "0.09"}
+      ],
+      "total_excluding_tax": "0.75",
+      "total_tax": "0.09",
+      "total_including_tax": "0.84",
+      "rounding": "0.00",
+      "total_payable": "0.84"
+    }
+  },
+  {
+    "name": "two rates of one tax type share a subtotal",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "100.00", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"},
+      {"quantity": "1", "unit_price": "50.00", "discount": "0.00", "tax_type_code": "02", "percentage": "6.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "8.00", "total": "108.00"},
+        {"gross": "50.00", "discount": "0.00", "taxable": "50.00", "tax": "3.00", "total": "53.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "150.00", "tax": "11.00"}
+      ],
+      "total_excluding_tax": "150.00",
+      "total_tax": "11.00",
+      "total_including_tax": "161.00",
+      "rounding": "0.00",
+      "total_payable": "161.00"
+    }
+  },
+  {
+    "name": "each tax type has a subtotal, in the order of the codes",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.00", "discount": "0.00", "tax_type_code": "E", "percentage": "0.00"},
+      {"quantity": "1", "unit_price": "20.00", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"},
+      {"quantity": "1", "unit_price": "30.00", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "1", "unit_price": "40.00", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.00", "discount": "0.00", "taxable": "10.00", "tax": "0.00", "total": "10.00"},
+        {"gross": "20.00", "discount": "0.00", "taxable": "20.00", "tax": "1.60", "total": "21.60"},
+        {"gross": "30.00", "discount": "0.00", "taxable": "30.00", "tax": "3.00", "total": "33.00"},
+        {"gross": "40.00", "discount": "0.00", "taxable": "40.00", "tax": "0.00", "total": "40.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "30.00", "tax": "3.00"},
+        {"tax_type_code": "02", "taxable": "20.00", "tax": "1.60"},
+        {"tax_type_code": "06", "taxable": "40.00", "tax": "0.00"},
+        {"tax_type_code": "E", "taxable": "10.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "100.00",
+      "total_tax": "4.60",
+      "total_including_tax": "104.60",
+      "rounding": "0.00",
+      "total_payable": "104.60"
+    }
+  },
+  {
+    "name": "several lines with discounts",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "2", "unit_price": "15.50", "discount": "1.00", "tax_type_code": "02", "percentage": "8.00"},
+      {"quantity": "4", "unit_price": "2.25", "discount": "0.50", "tax_type_code": "01", "percentage": "5.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "31.00", "discount": "1.00", "taxable": "30.00", "tax": "2.40", "total": "32.40"},
+        {"gross": "9.00", "discount": "0.50", "taxable": "8.50", "tax": "0.43", "total": "8.93"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "8.50", "tax": "0.43"},
+        {"tax_type_code": "02", "taxable": "30.00", "tax": "2.40"}
+      ],
+      "total_excluding_tax": "38.50",
+      "total_tax": "2.83",
+      "total_including_tax": "41.33",
+      "rounding": "0.00",
+      "total_payable": "41.33"
+    }
+  },
+  {
+    "name": "no lines",
+    "round_to_five_sen": false,
+    "lines": [],
+    "expected": {
+      "lines": [],
+      "tax_subtotals": [],
+      "total_excluding_tax": "0.00",
+      "total_tax": "0.00",
+      "total_including_tax": "0.00",
+      "rounding": "0.00",
+      "total_payable": "0.00"
+    }
+  },
+  {
+    "name": "keeps every digit of very large amounts",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "98765432109.8765", "unit_price": "12345678901.2345", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "1219326311370210713595.49", "discount": "0.00", "taxable": "1219326311370210713595.49", "tax": "0.00", "total": "1219326311370210713595.49"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "1219326311370210713595.49", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "1219326311370210713595.49",
+      "total_tax": "0.00",
+      "total_including_tax": "1219326311370210713595.49",
+      "rounding": "0.00",
+      "total_payable": "1219326311370210713595.49"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.01",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.01", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.01", "discount": "0.00", "taxable": "10.01", "tax": "0.00", "total": "10.01"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.01", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.01",
+      "total_tax": "0.00",
+      "total_including_tax": "10.01",
+      "rounding": "-0.01",
+      "total_payable": "10.00"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.02",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.02", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.02", "discount": "0.00", "taxable": "10.02", "tax": "0.00", "total": "10.02"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.02", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.02",
+      "total_tax": "0.00",
+      "total_including_tax": "10.02",
+      "rounding": "-0.02",
+      "total_payable": "10.00"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.03",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.03", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.03", "discount": "0.00", "taxable": "10.03", "tax": "0.00", "total": "10.03"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.03", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.03",
+      "total_tax": "0.00",
+      "total_including_tax": "10.03",
+      "rounding": "0.02",
+      "total_payable": "10.05"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.04",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.04", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.04", "discount": "0.00", "taxable": "10.04", "tax": "0.00", "total": "10.04"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.04", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.04",
+      "total_tax": "0.00",
+      "total_including_tax": "10.04",
+      "rounding": "0.01",
+      "total_payable": "10.05"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.05",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.05", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.05", "discount": "0.00", "taxable": "10.05", "tax": "0.00", "total": "10.05"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.05", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.05",
+      "total_tax": "0.00",
+      "total_including_tax": "10.05",
+      "rounding": "0.00",
+      "total_payable": "10.05"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.06",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.06", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.06", "discount": "0.00", "taxable": "10.06", "tax": "0.00", "total": "10.06"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.06", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.06",
+      "total_tax": "0.00",
+      "total_including_tax": "10.06",
+      "rounding": "-0.01",
+      "total_payable": "10.05"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.07",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.07", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.07", "discount": "0.00", "taxable": "10.07", "tax": "0.00", "total": "10.07"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.07", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.07",
+      "total_tax": "0.00",
+      "total_including_tax": "10.07",
+      "rounding": "-0.02",
+      "total_payable": "10.05"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.08",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.08", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.08", "discount": "0.00", "taxable": "10.08", "tax": "0.00", "total": "10.08"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.08", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.08",
+      "total_tax": "0.00",
+      "total_including_tax": "10.08",
+      "rounding": "0.02",
+      "total_payable": "10.10"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.09",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.09", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.09", "discount": "0.00", "taxable": "10.09", "tax": "0.00", "total": "10.09"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.09", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.09",
+      "total_tax": "0.00",
+      "total_including_tax": "10.09",
+      "rounding": "0.01",
+      "total_payable": "10.10"
+    }
+  },
+  {
+    "name": "five-sen rounding of 10.10",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.10", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.10", "discount": "0.00", "taxable": "10.10", "tax": "0.00", "total": "10.10"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.10", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.10",
+      "total_tax": "0.00",
+      "total_including_tax": "10.10",
+      "rounding": "0.00",
+      "total_payable": "10.10"
+    }
+  },
+  {
+    "name": "five-sen rounding of 9.98",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "9.98", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "9.98", "discount": "0.00", "taxable": "9.98", "tax": "0.00", "total": "9.98"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "9.98", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "9.98",
+      "total_tax": "0.00",
+      "total_including_tax": "9.98",
+      "rounding": "0.02",
+      "total_payable": "10.00"
+    }
+  },
+  {
+    "name": "five-sen rounding of 0.02",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.02", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.02", "discount": "0.00", "taxable": "0.02", "tax": "0.00", "total": "0.02"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "0.02", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "0.02",
+      "total_tax": "0.00",
+      "total_including_tax": "0.02",
+      "rounding": "-0.02",
+      "total_payable": "0.00"
+    }
+  },
+  {
+    "name": "five-sen rounding comes after tax",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "3", "unit_price": "19.90", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "59.70", "discount": "0.00", "taxable": "59.70", "tax": "4.78", "total": "64.48"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "59.70", "tax": "4.78"}
+      ],
+      "total_excluding_tax": "59.70",
+      "total_tax": "4.78",
+      "total_including_tax": "64.48",
+      "rounding": "0.02",
+      "total_payable": "64.50"
+    }
+  },
+  {
+    "name": "no five-sen rounding unless asked",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "10.03", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "10.03", "discount": "0.00", "taxable": "10.03", "tax": "0.00", "total": "10.03"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "10.03", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "10.03",
+      "total_tax": "0.00",
+      "total_including_tax": "10.03",
+      "rounding": "0.00",
+      "total_payable": "10.03"
+    }
+  },
+  {
+    "name": "no lines with five-sen rounding",
+    "round_to_five_sen": true,
+    "lines": [],
+    "expected": {
+      "lines": [],
+      "tax_subtotals": [],
+      "total_excluding_tax": "0.00",
+      "total_tax": "0.00",
+      "total_including_tax": "0.00",
+      "rounding": "0.00",
+      "total_payable": "0.00"
+    }
+  }
+]
