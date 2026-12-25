@@ -9,6 +9,7 @@ const menuItems = computed(() => {
     ...(company
       ? [
           { label: 'Company profile', to: `/companies/${company.id}/profile` },
+          { label: 'Customers', to: `/companies/${company.id}/customers` },
           { label: 'Tax rates', to: `/companies/${company.id}/tax-rates` },
         ]
       : []),

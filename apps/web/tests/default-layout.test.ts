@@ -71,6 +71,7 @@ test('links to the pages of the current company', async () => {
   await vi.waitFor(() => expect(layout.get('nav').text()).toContain('Company profile'))
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/profile')
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/tax-rates')
+  expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/customers')
 })
 
 test('hides the profile link when nobody is signed in', async () => {

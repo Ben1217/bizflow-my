@@ -110,7 +110,7 @@ test('T-24: the 404 comes before the permission check', function () {
  */
 function routeRecords(Company $company): array
 {
-    return ['taxRate' => taxRateIn($company)->id];
+    return ['taxRate' => taxRateIn($company)->id, 'customer' => customerIn($company)->id];
 }
 
 /**

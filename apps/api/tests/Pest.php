@@ -2,6 +2,7 @@
 
 use App\Enums\CompanyRole;
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Tenancy\BelongsToCompany;
@@ -53,6 +54,14 @@ function recordIn(Company $company): ScopedRecord
 function taxRateIn(Company $company, array $attributes = []): TaxRate
 {
     return currentCompany()->runFor($company, fn (): TaxRate => TaxRate::factory()->create($attributes));
+}
+
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function customerIn(Company $company, array $attributes = []): Customer
+{
+    return currentCompany()->runFor($company, fn (): Customer => Customer::factory()->create($attributes));
 }
 
 /**
