@@ -47,6 +47,6 @@ class TaxRateController extends Controller
     #[Authorize('delete', 'taxRate')]
     public function destroy(Company $company, TaxRate $taxRate): Response|JsonResponse
     {
-        return $this->deleteUnlessUsed($taxRate, 'Products still use this tax rate, so it cannot be deleted.');
+        return $this->deleteUnlessUsed($taxRate, 'Products or invoices still use this tax rate, so it cannot be deleted.');
     }
 }

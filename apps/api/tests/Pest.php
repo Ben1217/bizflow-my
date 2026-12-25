@@ -4,6 +4,7 @@ use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Models\SalesDocument;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Tenancy\BelongsToCompany;
@@ -19,6 +20,20 @@ use Tests\Support\ScopedRecord;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('Feature');
+
+const MONEY_VECTORS = __DIR__.'/../../../fixtures/money-vectors.json';
+
+/**
+ * The frontend reads the same file, see apps/web/tests/invoice-amounts.test.ts.
+ *
+ * @return array<string, array{array<string, mixed>}>
+ */
+function moneyVectors(): array
+{
+    $vectors = json_decode((string) file_get_contents(MONEY_VECTORS), true, flags: JSON_THROW_ON_ERROR);
+
+    return array_combine(array_column($vectors, 'name'), array_map(fn (array $vector): array => [$vector], $vectors));
+}
 
 /**
  * @return array<string, array{method: string, uri: string}>
@@ -71,6 +86,11 @@ function customerIn(Company $company, array $attributes = []): Customer
 function productIn(Company $company, array $attributes = []): Product
 {
     return currentCompany()->runFor($company, fn (): Product => Product::factory()->create($attributes));
+}
+
+function draftIn(Company $company): SalesDocument
+{
+    return currentCompany()->runFor($company, fn (): SalesDocument => SalesDocument::factory()->create());
 }
 
 /**
