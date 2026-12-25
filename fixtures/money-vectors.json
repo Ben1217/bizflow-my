@@ -912,6 +912,28 @@
     }
   },
   {
+    "name": "a line without a tax rate yet has no tax and no subtotal",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "2", "unit_price": "10.00", "discount": "0.00", "tax_type_code": null, "percentage": null},
+      {"quantity": "1", "unit_price": "100.00", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "20.00", "discount": "0.00", "taxable": "20.00", "tax": "0.00", "total": "20.00"},
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "8.00", "total": "108.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "02", "taxable": "100.00", "tax": "8.00"}
+      ],
+      "total_excluding_tax": "120.00",
+      "total_tax": "8.00",
+      "total_including_tax": "128.00",
+      "rounding": "0.00",
+      "total_payable": "128.00"
+    }
+  },
+  {
     "name": "no lines with five-sen rounding",
     "round_to_five_sen": true,
     "lines": [],

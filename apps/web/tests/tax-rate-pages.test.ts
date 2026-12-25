@@ -121,7 +121,7 @@ test('deletes a tax rate only after confirmation, then reloads the list', async 
 
 test('shows why a tax rate that products use cannot be deleted', async () => {
   vi.stubGlobal('confirm', () => true)
-  const message = 'Products still use this tax rate, so it cannot be deleted.'
+  const message = 'Products or invoices still use this tax rate, so it cannot be deleted.'
   handlers.remove.mockImplementation(failWith(409, { message }))
   const page = await mountPage(ListPage, pagePath)
 

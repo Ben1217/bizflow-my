@@ -70,7 +70,7 @@ test('a tax rate that a product uses cannot be deleted', function () {
 
     $this->deleteJson("{$this->url}/{$rate->id}")
         ->assertConflict()
-        ->assertExactJson(['message' => 'Products still use this tax rate, so it cannot be deleted.']);
+        ->assertExactJson(['message' => 'Products or invoices still use this tax rate, so it cannot be deleted.']);
     $this->assertDatabaseHas('tax_rates', ['id' => $rate->id]);
 
     currentCompany()->runFor($this->company, fn () => $product->delete());

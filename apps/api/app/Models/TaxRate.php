@@ -10,6 +10,10 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property TaxType $tax_type_code
+ * @property numeric-string $percentage
+ */
 #[Fillable(['name', 'tax_type_code', 'percentage', 'is_exempt', 'exemption_reason'])]
 class TaxRate extends Model
 {

@@ -57,7 +57,7 @@ class CalculateInvoice
         $gross = $this->round((new Number($line->quantity))->mul($line->unitPrice));
         $discount = $this->round(new Number($line->discount));
         $taxable = $gross->sub($discount);
-        $percentage = $line->taxType === TaxType::Exempt ? '0' : $line->percentage;
+        $percentage = $line->taxType === TaxType::Exempt ? '0' : ($line->percentage ?? '0');
         $tax = $this->round($taxable->mul($percentage)->mul(self::ONE_PERCENT));
 
         return new LineAmounts($gross, $discount, $taxable, $tax, $taxable->add($tax));

@@ -114,6 +114,7 @@ function routeRecords(Company $company): array
         'taxRate' => taxRateIn($company)->id,
         'customer' => customerIn($company)->id,
         'product' => productIn($company)->id,
+        'invoice' => draftIn($company)->id,
     ];
 }
 

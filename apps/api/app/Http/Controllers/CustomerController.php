@@ -8,6 +8,7 @@ use App\Http\Resources\CustomerResource;
 use App\Models\Company;
 use App\Models\Customer;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -58,10 +59,8 @@ class CustomerController extends Controller
     }
 
     #[Authorize('delete', 'customer')]
-    public function destroy(Company $company, Customer $customer): Response
+    public function destroy(Company $company, Customer $customer): Response|JsonResponse
     {
-        $customer->delete();
-
-        return response()->noContent();
+        return $this->deleteUnlessUsed($customer, 'Invoices still use this customer, so it cannot be deleted.');
     }
 }

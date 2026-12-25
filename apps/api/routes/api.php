@@ -4,6 +4,7 @@ use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockMovementController;
@@ -24,6 +25,7 @@ Route::middleware('auth')->group(function () {
         Route::apiResource('customers', CustomerController::class);
         Route::apiResource('products', ProductController::class);
         Route::apiResource('products.stock-movements', StockMovementController::class)->only(['index', 'store']);
+        Route::apiResource('invoices', InvoiceController::class)->except('index');
         Route::get('stock', [StockController::class, 'index']);
     });
 });

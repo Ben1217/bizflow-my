@@ -56,6 +56,6 @@ class ProductController extends Controller
     #[Authorize('delete', 'product')]
     public function destroy(Company $company, Product $product): Response|JsonResponse
     {
-        return $this->deleteUnlessUsed($product, 'This product has stock history, so it cannot be deleted.');
+        return $this->deleteUnlessUsed($product, 'This product has stock history or is on an invoice, so it cannot be deleted.');
     }
 }

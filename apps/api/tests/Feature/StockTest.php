@@ -254,7 +254,7 @@ test('a product with stock history cannot be deleted', function () {
 
     $this->deleteJson($productUrl)
         ->assertConflict()
-        ->assertExactJson(['message' => 'This product has stock history, so it cannot be deleted.']);
+        ->assertExactJson(['message' => 'This product has stock history or is on an invoice, so it cannot be deleted.']);
 
     $this->assertDatabaseHas('products', ['id' => $this->product->id]);
     $this->assertDatabaseCount('stock_movements', 1);

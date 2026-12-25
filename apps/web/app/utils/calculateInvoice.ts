@@ -1,12 +1,15 @@
 import { Decimal } from 'decimal.js'
 
-/** What the user enters on a line. The amounts are text, because a number cannot store most of them exactly. */
+/**
+ * What the user enters on a line. The amounts are text, because a number cannot store most of them exactly.
+ * A draft may still lack the tax rate, and then no tax is added.
+ */
 export interface InvoiceLine {
   quantity: string
   unit_price: string
   discount: string
-  tax_type_code: string
-  percentage: string
+  tax_type_code: string | null
+  percentage: string | null
 }
 
 export interface LineAmounts {
@@ -59,7 +62,7 @@ export function calculateInvoice(lines: InvoiceLine[], roundToFiveSen: boolean):
       tax: asText(line.tax),
       total: asText(line.taxable.plus(line.tax)),
     })),
-    tax_subtotals: [...new Set(lines.map(line => line.tax_type_code))].sort().map((code) => {
+    tax_subtotals: [...new Set(lines.map(line => line.tax_type_code))].filter(code => code !== null).sort().map((code) => {
       const ofThisType = amounts.filter(line => line.taxTypeCode === code)
       return {
         tax_type_code: code,
@@ -79,7 +82,7 @@ function calculateLine(line: InvoiceLine) {
   const gross = new Money(line.quantity).times(line.unit_price).toDecimalPlaces(DECIMALS)
   const discount = new Money(line.discount).toDecimalPlaces(DECIMALS)
   const taxable = gross.minus(discount)
-  const percentage = line.tax_type_code === EXEMPT_TAX_TYPE ? '0' : line.percentage
+  const percentage = line.tax_type_code === EXEMPT_TAX_TYPE ? '0' : (line.percentage ?? '0')
   const tax = taxable.times(percentage).times('0.01').toDecimalPlaces(DECIMALS)
 
   return { taxTypeCode: line.tax_type_code, gross, discount, taxable, tax }
