@@ -7,7 +7,9 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Tests\Support\ScopedRecord;
 
 uses(RefreshDatabase::class);
 
@@ -33,9 +35,15 @@ function companyRoutes(): Collection
         ->filter(fn (array $route): bool => str_starts_with($route['uri'], COMPANY_PREFIX));
 }
 
-function companyUrl(string $uri, string $companyId): string
+/**
+ * @param  array<string, string>  $records
+ */
+function companyUrl(string $uri, string $companyId, array $records = []): string
 {
     $url = str_replace('{company}', $companyId, $uri);
+    foreach ($records as $name => $id) {
+        $url = str_replace("{{$name}}", $id, $url);
+    }
 
     return '/'.preg_replace('/\{[^}]+\}/', strtolower((string) Str::ulid()), $url);
 }
@@ -95,16 +103,55 @@ test('T-24: the 404 comes before the permission check', function () {
         ->assertJsonPath('message', 'Company not found.');
 });
 
+/**
+ * Names the protected routes that do not answer 403 to a member without permissions, so they forgot to ask.
+ *
+ * @param  array<string, string>  $records
+ * @return list<string>
+ */
+function routesWithoutPermissionCheck(Company $company, array $records): array
+{
+    return collect(apiRoutes())
+        ->except('GET api/health')
+        ->reject(fn (array $route): bool => test()
+            ->json($route['method'], companyUrl($route['uri'], $company->id, $records))
+            ->status() === 403)
+        ->keys()
+        ->all();
+}
+
 test('every protected route checks permission', function () {
     $company = Company::factory()->create();
     $this->actingAs(memberOf($company));
 
-    // Nothing grants a permission here, so a route that does not answer 403 forgot to ask.
-    $unchecked = collect(apiRoutes())
-        ->except('GET api/health')
-        ->reject(fn (array $route): bool => $this
-            ->json($route['method'], companyUrl($route['uri'], $company->id))
-            ->status() === 403);
+    // A route with a record in its address needs a real one here, for example 'customer' => a customer's ID.
+    $records = [];
 
-    expect($unchecked->keys()->all())->toBe([]);
+    expect(routesWithoutPermissionCheck($company, $records))->toBe([]);
+});
+
+test('the permission check walk reaches routes with a record in the address', function () {
+    $company = Company::factory()->create();
+    $record = recordIn($company);
+    $action = fn (Company $company, ScopedRecord $record): string => $record->id;
+    Route::middleware(['api', 'auth', 'company'])->prefix(COMPANY_PREFIX)->group(function () use ($action): void {
+        Route::get('/checked/{record}', $action)->middleware('can:view,record');
+        Route::get('/unchecked/{record}', $action);
+    });
+    $this->actingAs(memberOf($company));
+
+    expect(routesWithoutPermissionCheck($company, ['record' => $record->id]))
+        ->toBe(['GET '.COMPANY_PREFIX.'/unchecked/{record}']);
+});
+
+test('T-24: a member cannot open a record of another company through their own company', function () {
+    $company = Company::factory()->create();
+    $foreignRecord = recordIn(Company::factory()->create());
+    $ownRecord = recordIn($company);
+    Route::middleware(['api', 'auth', 'company'])
+        ->get(COMPANY_PREFIX.'/records/{record}', fn (Company $company, ScopedRecord $record): string => $record->id);
+    $this->actingAs(memberOf($company));
+
+    $this->getJson("/api/companies/{$company->id}/records/{$ownRecord->id}")->assertOk();
+    $this->getJson("/api/companies/{$company->id}/records/{$foreignRecord->id}")->assertNotFound();
 });

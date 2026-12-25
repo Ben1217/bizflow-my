@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\RejectCrossSiteWrites;
 use App\Http\Middleware\SetCurrentCompany;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // There is no login page to send guests to until M6, so they get a 401.
         $middleware->redirectGuestsTo(fn () => null);
+
+        $middleware->api(prepend: [RejectCrossSiteWrites::class]);
 
         $middleware->alias(['company' => SetCurrentCompany::class]);
 

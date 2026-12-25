@@ -25,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        $this->refuseDevDriverInProduction();
+        $this->refuseDevDriverOutsideDevelopment();
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));
 
@@ -33,10 +33,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::before(fn (User $user): ?bool => DevelopmentActor::isActive() ? true : null);
     }
 
-    private function refuseDevDriverInProduction(): void
+    private function refuseDevDriverOutsideDevelopment(): void
     {
-        if ($this->app->isProduction() && DevelopmentActor::isActive()) {
-            throw new RuntimeException('AUTH_DRIVER=dev is not allowed in production.');
+        if (DevelopmentActor::isActive() && ! $this->app->environment('local', 'testing')) {
+            throw new RuntimeException("AUTH_DRIVER=dev is not allowed in {$this->app->environment()}.");
         }
     }
 }

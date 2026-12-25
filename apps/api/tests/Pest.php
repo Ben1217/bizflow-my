@@ -1,8 +1,18 @@
 <?php
 
+use App\Enums\CompanyRole;
+use App\Models\Company;
+use App\Models\User;
+use App\Tenancy\BelongsToCompany;
+use App\Tenancy\CurrentCompany;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Route as RegisteredRoute;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Symfony\Component\Finder\SplFileInfo;
+use Tests\Support\ScopedRecord;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('Feature');
@@ -20,5 +30,44 @@ function apiRoutes(): array
                 "{$method} {$route->uri()}" => ['method' => $method, 'uri' => $route->uri()],
             ])
             ->all())
+        ->all();
+}
+
+function currentCompany(): CurrentCompany
+{
+    return app(CurrentCompany::class);
+}
+
+function recordIn(Company $company): ScopedRecord
+{
+    $user = User::factory()->create();
+    $user->companies()->attach($company, ['role' => CompanyRole::Owner]);
+
+    return ScopedRecord::withoutGlobalScopes()->where('user_id', $user->id)->firstOrFail();
+}
+
+/**
+ * @return list<class-string>
+ */
+function modelsIn(string $directory, string $namespace): array
+{
+    return collect(File::allFiles($directory))
+        ->map(fn (SplFileInfo $file): string => $namespace.'\\'
+            .str_replace(['/', '.php'], ['\\', ''], $file->getRelativePathname()))
+        ->filter(fn (string $class): bool => is_subclass_of($class, Model::class)
+            && ! (new ReflectionClass($class))->isAbstract())
+        ->values()
+        ->all();
+}
+
+/**
+ * @return list<class-string>
+ */
+function unscopedCompanyModels(string $directory, string $namespace): array
+{
+    return collect(modelsIn($directory, $namespace))
+        ->filter(fn (string $class): bool => Schema::hasColumn((new $class)->getTable(), 'company_id'))
+        ->reject(fn (string $class): bool => in_array(BelongsToCompany::class, class_uses_recursive($class), true))
+        ->values()
         ->all();
 }

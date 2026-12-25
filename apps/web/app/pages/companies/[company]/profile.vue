@@ -32,7 +32,7 @@ const HTTP_NOT_FOUND = 404
 const HTTP_UNPROCESSABLE = 422
 
 const route = useRoute()
-const url = `/api/companies/${route.params.company}`
+const url = `/api/companies/${encodeURIComponent(String(route.params.company))}`
 
 const { data, error, status, refresh } = useFetch<{ data: Profile }>(url)
 
