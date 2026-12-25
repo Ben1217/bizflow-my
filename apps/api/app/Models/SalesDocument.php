@@ -6,9 +6,12 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Invoicing\TaxSubtotal;
 use App\Tenancy\BelongsToCompany;
+use App\Tenancy\CompanyBuilder;
 use BcMath\Number;
 use Database\Factories\SalesDocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -79,6 +82,26 @@ class SalesDocument extends Model
         ksort($subtotals, SORT_STRING);
 
         return array_values($subtotals);
+    }
+
+    /**
+     * Finds invoices by a part of their number or of the customer's name. An empty text finds them all.
+     *
+     * @param  CompanyBuilder<self>  $query
+     */
+    #[Scope]
+    protected function matching(CompanyBuilder $query, string $search): void
+    {
+        if ($search === '') {
+            return;
+        }
+
+        // In LIKE, % and _ stand for any text, so they are escaped to search for the characters themselves.
+        $pattern = '%'.addcslashes($search, '\\%_').'%';
+
+        $query->where(fn (Builder $either) => $either
+            ->where('number', 'like', $pattern)
+            ->orWhereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $pattern)));
     }
 
     /**

@@ -2,19 +2,45 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\DocumentStatus;
 use App\Http\Requests\SaveInvoiceRequest;
+use App\Http\Resources\InvoiceListResource;
 use App\Http\Resources\InvoiceResource;
 use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\SalesDocument;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Attributes\Controllers\Authorize;
+use Illuminate\Validation\Rule;
 
 class InvoiceController extends Controller
 {
+    private const PER_PAGE = 20;
+
     public function __construct(private readonly DraftInvoices $draftInvoices) {}
+
+    #[Authorize('viewAny', SalesDocument::class)]
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $request->validate([
+            'search' => ['nullable', 'string', 'max:300'],
+            'status' => ['bail', 'nullable', 'string', Rule::enum(DocumentStatus::class)],
+        ]);
+
+        // IDs start with the time of creation, so this shows the newest invoices first.
+        return InvoiceListResource::collection(
+            SalesDocument::query()
+                ->with('customer')
+                ->when($request->filled('status'), fn (Builder $query) => $query->where('status', $request->input('status')))
+                ->matching($request->string('search')->value())
+                ->orderByDesc('id')
+                ->paginate(self::PER_PAGE),
+        );
+    }
 
     #[Authorize('create', SalesDocument::class)]
     public function store(SaveInvoiceRequest $request): InvoiceResource
@@ -37,6 +63,16 @@ class InvoiceController extends Controller
         return new InvoiceResource(
             $this->draftInvoices->update($invoice, $request->integer('version'), $request->invoice()),
         );
+    }
+
+    #[Authorize('view', 'invoice')]
+    #[Authorize('create', SalesDocument::class)]
+    public function duplicate(Request $request, Company $company, SalesDocument $invoice): InvoiceResource
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return new InvoiceResource($this->draftInvoices->duplicate($invoice, $user));
     }
 
     #[Authorize('delete', 'invoice')]

@@ -9,28 +9,50 @@ const emit = defineEmits<{ created: [id: string] }>()
 interface NamedRecord { id: string, name: string }
 
 const {
-  header, customerName, lines, saved, isDirty, totals, fieldErrors, requestError, isPending, canAddLine,
-  lineTotal, lineErrors, addLine, save,
+  header, customerName, lines, saved, content, isDirty, totals, fieldErrors, requestError, isPending, hasConflict,
+  canAddLine, lineTotal, lineErrors, addLine, save, show,
 } = useInvoiceForm(initial, taxRates)
 
-const customersUrl = `${useCompanyPaths().api}/customers`
+const paths = useCompanyPaths()
+const customersUrl = `${paths.api}/customers`
+const { isLeaving, saveNow } = useAutosave({
+  content, isDirty, isPending, hasConflict, save, ownPath: () => `${paths.page}/invoices/${saved.value?.id}`,
+})
+
 const formElement = useTemplateRef('formElement')
 const addButton = useTemplateRef('addButton')
 
 const saveStatus = computed(() => {
+  if (isPending.value) {
+    return 'Saving…'
+  }
   if (isDirty.value) {
     return 'Not saved'
   }
   return saved.value ? 'Saved' : ''
 })
 
-async function submit() {
-  const isNew = saved.value === null
-  const invoice = await save()
+// While the user leaves, showing the new address would take them back here.
+const createdId = computed(() => isLeaving.value ? undefined : saved.value?.id)
+if (!initial) {
+  watch(createdId, id => id && emit('created', id), { once: true })
+}
 
-  if (invoice && isNew) {
-    emit('created', invoice.id)
-  }
+const isConflictShown = ref(false)
+watch(hasConflict, (value) => {
+  isConflictShown.value = value
+})
+
+async function showNewer(invoice: Invoice) {
+  show(invoice)
+  // The field that had the focus may be on a line that is gone.
+  await nextTick()
+  formElement.value?.querySelector('input')?.focus()
+}
+
+// Only here and not after an autosave, which must not take the focus away from someone who types.
+async function submit() {
+  await saveNow()
   if (requestError.value) {
     await nextTick()
     formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
@@ -182,24 +204,31 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
       />
     </div>
 
-    <p
-      v-if="requestError"
-      role="alert"
-      class="error"
-    >
-      {{ requestError }}
-    </p>
     <div class="actions">
-      <!-- Not really disabled, because the browser would take the focus away. save() ignores a second press. -->
+      <p
+        v-if="requestError"
+        role="alert"
+        class="error"
+      >
+        {{ requestError }}
+      </p>
+      <!-- Not really disabled, because the browser would take the focus away. saveNow() ignores a second press. -->
       <button
         type="submit"
         :aria-disabled="isPending"
       >
-        {{ isPending ? 'Saving…' : 'Save' }}
+        Save
       </button>
       <span role="status">{{ saveStatus }}</span>
     </div>
   </form>
+  <InvoiceConflictDialog
+    v-if="isConflictShown && saved"
+    :url="`${paths.api}/invoices/${encodeURIComponent(saved.id)}`"
+    :message="requestError"
+    @loaded="showNewer"
+    @close="isConflictShown = false"
+  />
 </template>
 
 <style scoped>
@@ -226,10 +255,27 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
   color: #b91c1c;
 }
 
+/* Stays in view, so that "Not saved" is not missed on a long invoice. */
 .actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #d1d5db;
+  background: #f9fafb;
+}
+
+.actions .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Keeps a field that gets the focus above the bar. */
+form :deep(:is(input, select, textarea, button)) {
+  scroll-margin-bottom: 9rem;
 }
 
 button {
