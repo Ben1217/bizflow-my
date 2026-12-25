@@ -434,6 +434,69 @@ test('a failure halfway leaves the draft as it was', function () {
     $this->getJson("{$this->url}/{$id}")->assertExactJson($saved);
 });
 
+test('a copy has everything the user entered, no number, version 1 and the dates of today', function () {
+    // Already the next day in Malaysia, while the server clock in UTC still says the 26th.
+    $this->travelTo('2026-12-26 16:30:00');
+    $product = productIn($this->company);
+    $rate = taxRateIn($this->company, ['name' => 'Service tax 8%', 'percentage' => '8.00']);
+    $body = invoice([
+        'customer_id' => customerIn($this->company)->id, 'due_date' => '2025-01-31', 'payment_terms' => '30 days',
+        'notes' => 'Thank you', 'round_to_five_sen' => true,
+        'lines' => [
+            invoiceLine(['product_id' => $product->id, 'quantity' => '3', 'unit_price' => '19.9', 'tax_rate_id' => $rate->id]),
+            invoiceLine(['description' => 'Second', 'discount' => '5.50']),
+        ],
+    ]);
+    $id = $this->postJson($this->url, $body)->json('data.id');
+    $this->putJson("{$this->url}/{$id}", [...$body, 'version' => 1])->assertOk();
+    $original = $this->getJson("{$this->url}/{$id}")->json('data');
+
+    $copy = $this->postJson("{$this->url}/{$id}/duplicate")->assertCreated()->json('data');
+
+    expect($copy)->toEqual([
+        ...$original,
+        'id' => $copy['id'], 'number' => null, 'version' => 1,
+        'issue_date' => '2026-12-27', 'due_date' => '2026-12-27',
+    ])->and($copy['id'])->not->toBe($id);
+    $this->getJson("{$this->url}/{$copy['id']}")->assertExactJson(['data' => $copy]);
+    $this->getJson("{$this->url}/{$id}")->assertExactJson(['data' => $original]);
+    $this->assertDatabaseHas('sales_documents', ['id' => $copy['id'], 'created_by' => $this->user->id]);
+});
+
+test('a copy of an invoice without a due date has none either', function () {
+    $id = $this->postJson($this->url, invoice())->json('data.id');
+
+    $this->postJson("{$this->url}/{$id}/duplicate")->assertCreated()->assertJsonPath('data.due_date', null);
+});
+
+test('a copy of an issued invoice is a draft that can be edited', function () {
+    $id = $this->postJson($this->url, invoice(['lines' => [invoiceLine()]]))->json('data.id');
+    DB::table('sales_documents')->where('id', $id)->update(['status' => 'queued', 'number' => 'INV-000001']);
+
+    $copy = $this->postJson("{$this->url}/{$id}/duplicate")
+        ->assertCreated()
+        ->assertJsonPath('data.status', 'draft')
+        ->assertJsonPath('data.number', null)
+        ->json('data.id');
+
+    $this->putJson("{$this->url}/{$copy}", invoice(['version' => 1]))->assertOk();
+    $this->assertDatabaseHas('sales_documents', ['id' => $id, 'status' => 'queued', 'number' => 'INV-000001']);
+});
+
+test('a copy uses the tax rate as it is now', function () {
+    $rate = taxRateIn($this->company, ['percentage' => '6.00']);
+    $id = $this->postJson($this->url, invoice(['lines' => [invoiceLine(['tax_rate_id' => $rate->id])]]))->json('data.id');
+    currentCompany()->runFor($this->company, fn () => $rate->update(['percentage' => '8.00']));
+
+    $this->postJson("{$this->url}/{$id}/duplicate")->assertJsonPath('data.total_payable', '108.00');
+});
+
+test('T-24: an invoice of another company cannot be copied', function () {
+    $this->postJson("{$this->url}/".draftIn($this->otherCompany)->id.'/duplicate')->assertNotFound();
+
+    $this->assertDatabaseCount('sales_documents', 1);
+});
+
 test('a customer, product or tax rate on a draft cannot be deleted', function () {
     $customer = customerIn($this->company);
     $product = productIn($this->company);

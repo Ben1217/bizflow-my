@@ -88,9 +88,12 @@ function productIn(Company $company, array $attributes = []): Product
     return currentCompany()->runFor($company, fn (): Product => Product::factory()->create($attributes));
 }
 
-function draftIn(Company $company): SalesDocument
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function draftIn(Company $company, array $attributes = []): SalesDocument
 {
-    return currentCompany()->runFor($company, fn (): SalesDocument => SalesDocument::factory()->create());
+    return currentCompany()->runFor($company, fn (): SalesDocument => SalesDocument::factory()->create($attributes));
 }
 
 /**

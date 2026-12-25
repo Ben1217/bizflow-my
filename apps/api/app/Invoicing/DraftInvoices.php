@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Creates, replaces and deletes drafts. The input is what SaveInvoiceRequest accepted.
+ * Creates, replaces, copies and deletes drafts. The input is what SaveInvoiceRequest accepted.
  *
  * @phpstan-type LineInput array{product_id: ?string, description: ?string, classification_code: ?string,
  *     unit_code: ?string, quantity: numeric-string, unit_price: numeric-string, discount: numeric-string,
@@ -27,8 +27,15 @@ class DraftInvoices
     // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
     private const ATTEMPTS = 3;
 
+    private const ENTERED_ON_LINES = [
+        'product_id', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount', 'tax_rate_id',
+    ];
+
     // The largest amount that fits the columns.
     private const LARGEST_AMOUNT = '9999999999999.99';
+
+    // The server clock is in UTC, which is still on the day before during the Malaysian morning.
+    private const TIME_ZONE = 'Asia/Kuala_Lumpur';
 
     public function __construct(private readonly CalculateInvoice $calculateInvoice) {}
 
@@ -64,6 +71,40 @@ class DraftInvoices
     {
         // The database deletes the lines together with the draft.
         DB::transaction(fn () => $this->lockDraft($document, $version)->delete(), self::ATTEMPTS);
+    }
+
+    /**
+     * Makes a new draft of any invoice, also of an issued one. The amounts follow the tax rates as they are now.
+     */
+    public function duplicate(SalesDocument $document, User $user): SalesDocument
+    {
+        return DB::transaction(function () use ($document, $user): SalesDocument {
+            // Read again in here, so that a save at the same moment cannot mix old and new lines in the copy.
+            $original = SalesDocument::query()->with('lines')->findOrFail($document->id);
+            $today = now(self::TIME_ZONE)->toDateString();
+
+            return $this->save(
+                (new SalesDocument)->forceFill(['created_by' => $user->id, 'issue_date' => $today]),
+                [...$this->inputOf($original), 'due_date' => $original->due_date === null ? null : $today],
+            );
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * What the user entered to get this document.
+     *
+     * @return InvoiceInput
+     */
+    private function inputOf(SalesDocument $document): array
+    {
+        /** @var InvoiceInput $input the columns were saved from this shape */
+        $input = [
+            ...$document->only(['customer_id', 'payment_terms', 'notes', 'round_to_five_sen']),
+            'due_date' => $document->due_date?->toDateString(),
+            'lines' => $document->lines->map(fn (SalesDocumentLine $line): array => $line->only(self::ENTERED_ON_LINES))->all(),
+        ];
+
+        return $input;
     }
 
     /**

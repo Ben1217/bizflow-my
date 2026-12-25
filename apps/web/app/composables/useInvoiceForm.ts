@@ -50,20 +50,16 @@ const EMPTY_LINE: InvoiceLineFields = {
 /** Holds an invoice while it is edited, and saves it. Without an invoice it starts a new one. */
 export function useInvoiceForm(initial: Invoice | null, taxRates: TaxRateOption[]) {
   const url = `${useCompanyPaths().api}/invoices`
-  const { fieldErrors, requestError, isPending, request } = useRecordRequests('invoice')
+  const { fieldErrors, requestError, isPending, hasConflict, request } = useRecordRequests('invoice')
 
   let lastKey = 0
   const newLine = (fields = EMPTY_LINE, sku = ''): EditedLine => ({ key: ++lastKey, product_sku: sku, fields: { ...fields } })
 
+  const linesOf = (invoice: Invoice) => invoice.lines.map(line => newLine(fieldsOf(line), line.product_sku ?? ''))
+
   const customerName = ref(initial?.customer_name ?? '')
-  const header = reactive<InvoiceHeader>({
-    customer_id: initial?.customer_id ?? null,
-    due_date: initial?.due_date ?? null,
-    payment_terms: initial?.payment_terms ?? null,
-    notes: initial?.notes ?? null,
-    round_to_five_sen: initial?.round_to_five_sen ?? false,
-  })
-  const lines = ref(initial ? initial.lines.map(line => newLine(fieldsOf(line), line.product_sku ?? '')) : [newLine()])
+  const header = reactive(headerOf(initial))
+  const lines = ref(initial ? linesOf(initial) : [newLine()])
 
   // A line that nobody touched is only an invitation to type, so it is not part of the invoice.
   const filledLines = computed(() => lines.value.filter(({ fields }) => !isEmpty(fields)))
@@ -75,10 +71,11 @@ export function useInvoiceForm(initial: Invoice | null, taxRates: TaxRateOption[
   }))
 
   const saved = shallowRef(initial)
-  const savedBody = ref(JSON.stringify(body.value))
+  const content = computed(() => JSON.stringify(body.value))
+  const savedContent = ref(content.value)
   // The server knows lines only by their position, so this remembers which lines it was sent.
   const sentKeys = ref(filledLines.value.map(({ key }) => key))
-  const isDirty = computed(() => JSON.stringify(body.value) !== savedBody.value)
+  const isDirty = computed(() => content.value !== savedContent.value)
 
   const preview = computed(() => previewInvoice(lines.value.map(({ fields }) => {
     const rate = taxRates.find(({ id }) => id === fields.tax_rate_id)
@@ -123,14 +120,37 @@ export function useInvoiceForm(initial: Invoice | null, taxRates: TaxRateOption[
       return null
     }
     saved.value = response.body.data
-    savedBody.value = JSON.stringify(sent)
+    savedContent.value = JSON.stringify(sent)
     return response.body.data
   }
 
+  /** Replaces everything in the form with a version from the server. */
+  function show(invoice: Invoice) {
+    Object.assign(header, headerOf(invoice))
+    customerName.value = invoice.customer_name ?? ''
+    lines.value = linesOf(invoice)
+    saved.value = invoice
+    savedContent.value = content.value
+    sentKeys.value = filledLines.value.map(({ key }) => key)
+    fieldErrors.value = {}
+    requestError.value = ''
+    hasConflict.value = false
+  }
+
   return {
-    header, customerName, lines, saved, isDirty, totals, fieldErrors, requestError, isPending,
+    header, customerName, lines, saved, content, isDirty, totals, fieldErrors, requestError, isPending, hasConflict,
     canAddLine: computed(() => lines.value.length < MOST_LINES),
-    lineTotal, lineErrors, addLine, save,
+    lineTotal, lineErrors, addLine, save, show,
+  }
+}
+
+function headerOf(invoice: Invoice | null): InvoiceHeader {
+  return {
+    customer_id: invoice?.customer_id ?? null,
+    due_date: invoice?.due_date ?? null,
+    payment_terms: invoice?.payment_terms ?? null,
+    notes: invoice?.notes ?? null,
+    round_to_five_sen: invoice?.round_to_five_sen ?? false,
   }
 }
 

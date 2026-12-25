@@ -40,6 +40,7 @@ th {
 .actions {
   display: flex;
   gap: 1rem;
+  white-space: nowrap;
 }
 
 button {

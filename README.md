@@ -55,6 +55,8 @@ GitHub runs the same checks on every push.
 - Products, with exact prices, LHDN classification codes and a default tax rate
 - Stock levels, changed only by movements that are kept as a history
 - Draft invoices, with an editor that works by keyboard and totals from the server
+- Autosave, which never overwrites a draft that was changed in another tab
+- An invoice list with status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: the invoice list, issuing invoices, PDF files, payments, sending to LHDN, a dashboard, and login.
+Not built yet: issuing invoices, PDF files, payments, sending to LHDN, a dashboard, and login.

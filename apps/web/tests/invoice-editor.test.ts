@@ -92,6 +92,25 @@ function totals(page: VueWrapper) {
   return Object.fromEntries(names.map((name, index) => [name, values[index]]))
 }
 
+const statusOf = (page: VueWrapper) => page.get('.actions [role="status"]').text()
+
+// The same time as in useAutosave.ts.
+const AUTOSAVE_DELAY_MS = 1000
+
+/** Lets a test decide when the user has stopped typing for long enough. */
+const stopTheClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+/** Keeps the answers of a handler back, until the test gives them. */
+function answerLater(handler: typeof handlers.create) {
+  const answers: ((body: unknown) => void)[] = []
+  handler.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+  return answers
+}
+
+const staleVersion = {
+  message: 'This invoice was changed somewhere else. Load the newer version to continue.', reason: 'stale_version',
+}
+
 const buttonOf = (page: VueWrapper, text: string) => page.findAll('button').find(item => item.text() === text)
 
 /** Types into a picker, waits for the results and takes the first one with Enter. */
@@ -126,6 +145,8 @@ beforeEach(() => {
 afterEach(() => {
   mounted?.unmount()
   mounted = undefined
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 test('creates an invoice and moves to its own address', async () => {
@@ -329,40 +350,255 @@ test('shows an error about all lines together', async () => {
   await vi.waitFor(() => expect(page.text()).toContain('The total of this invoice is too large.'))
 })
 
-test('explains a conflict and keeps what was typed', async () => {
-  const message = 'This invoice was changed somewhere else. Load the newer version to continue.'
-  handlers.replace.mockImplementation(failWith(409, { message, reason: 'stale_version' }))
+test('saves shortly after typing stops, and says so', async () => {
+  const answers = answerLater(handlers.replace)
   const page = await openPage(invoiceId)
-  await field(page, 'Notes').setValue('My text')
+  expect(statusOf(page)).toBe('Saved')
+  stopTheClock()
 
-  await page.get('form').trigger('submit')
+  await field(page, 'Notes').setValue('First')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS - 1)
+  await field(page, 'Notes').setValue('First and second')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS - 1)
+  await flushPromises()
+  expect(statusOf(page)).toBe('Not saved')
 
-  await vi.waitFor(() => expect(page.get('[role="alert"]').text()).toBe(message))
-  expect(field(page, 'Notes').element.value).toBe('My text')
-  expect(page.text()).toContain('Not saved')
+  vi.advanceTimersByTime(1)
+  await flushPromises()
+  expect(statusOf(page)).toBe('Saving…')
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+  answers[0]?.({ data: { ...invoice, version: 5 } })
+
+  await vi.waitFor(() => expect(statusOf(page)).toBe('Saved'))
+  expect(handlers.replace).toHaveBeenCalledOnce()
 })
 
-test('text typed during a save is kept and counts as not saved', async () => {
-  let answer = (_: unknown) => {}
-  handlers.replace.mockImplementation(() => new Promise((resolve) => {
-    answer = resolve
-  }))
+test('an untouched invoice is not saved by itself', async () => {
+  const page = await openPage()
+  stopTheClock()
+
+  await buttonOf(page, 'Add line')?.trigger('click')
+  await cell(page, 1, 'Description').setValue('Typed')
+  await cell(page, 1, 'Description').setValue('')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 2)
+  await flushPromises()
+
+  expect(handlers.create).not.toHaveBeenCalled()
+  expect(statusOf(page)).toBe('')
+})
+
+test('a new invoice is created once, and then replaced', async () => {
+  const sent = captureBody(handlers.replace, { ...invoice, version: 5 })
+  const page = await openPage()
+  stopTheClock()
+
+  await cell(page, 1, 'Description').setValue('Consulting')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(`${pagePath}/${invoiceId}`, { replace: true }))
+  await cell(page, 1, 'Description').setValue('Training')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+
+  await vi.waitFor(() => expect(sent.body).toMatchObject({ version: 4, lines: [{ description: 'Training' }] }))
+  expect(handlers.create).toHaveBeenCalledOnce()
+  expect(navigate).toHaveBeenCalledOnce()
+})
+
+test('sends one save at a time, and what was typed meanwhile after it', async () => {
+  const bodies: unknown[] = []
+  const answers: ((body: unknown) => void)[] = []
+  handlers.replace.mockImplementation(async (event) => {
+    bodies.push(await readBody(event))
+    return new Promise(resolve => answers.push(resolve))
+  })
   const page = await openPage(invoiceId)
+  stopTheClock()
   await field(page, 'Notes').setValue('First')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+  await field(page, 'Notes').setValue('Second')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 3)
+  // Pressing Save does not start another one either. A disabled button would lose the focus in a real browser.
   await page.get('form').trigger('submit')
-  await vi.waitFor(() => expect(handlers.replace).toHaveBeenCalledOnce())
-  // A disabled button would lose the focus in a real browser.
+  await flushPromises()
+  expect(bodies).toHaveLength(1)
   expect(page.get('[type="submit"]').attributes()).toMatchObject({ 'aria-disabled': 'true' })
   expect(page.get('[type="submit"]').attributes('disabled')).toBeUndefined()
 
-  await field(page, 'Notes').setValue('Second')
-  await page.get('form').trigger('submit')
-  answer({ data: { ...invoice, version: 5 } })
-
-  await vi.waitFor(() => expect(buttonOf(page, 'Save')).toBeDefined())
+  answers[0]?.({ data: { ...invoice, version: 5 } })
+  await vi.waitFor(() => expect(statusOf(page)).toBe('Not saved'))
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(answers).toHaveLength(2))
+  expect(bodies).toMatchObject([{ version: 4, notes: 'First' }, { version: 5, notes: 'Second' }])
   expect(field(page, 'Notes').element.value).toBe('Second')
-  expect(page.text()).toContain('Not saved')
+  answers[1]?.({ data: { ...invoice, version: 6 } })
+  await vi.waitFor(() => expect(statusOf(page)).toBe('Saved'))
+})
+
+test('a change that is undone while its save runs is saved again', async () => {
+  const answers = answerLater(handlers.replace)
+  const page = await openPage(invoiceId)
+  stopTheClock()
+  await field(page, 'Notes').setValue('Other')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+  await field(page, 'Notes').setValue('Thank you')
+  answers[0]?.({ data: { ...invoice, version: 5 } })
+  await vi.waitFor(() => expect(statusOf(page)).toBe('Not saved'))
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+
+  await vi.waitFor(() => expect(answers).toHaveLength(2))
+})
+
+test('a refused autosave marks the field, keeps the focus, and waits for the next change', async () => {
+  handlers.replace.mockImplementation(failWith(422, { message: 'Invalid.', errors: { 'lines.0.quantity': ['Wrong quantity.'] } }))
+  const page = await openPage(invoiceId)
+  stopTheClock()
+  const notes = field(page, 'Notes')
+  notes.element.focus()
+  await cell(page, 1, 'Quantity').setValue('')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+
+  await vi.waitFor(() => expect(cell(page, 1, 'Quantity').attributes('aria-invalid')).toBe('true'))
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 5)
+  await flushPromises()
+  expect(statusOf(page)).toBe('Not saved')
+  expect(document.activeElement).toBe(notes.element)
   expect(handlers.replace).toHaveBeenCalledOnce()
+
+  handlers.replace.mockReset().mockReturnValue({ data: { ...invoice, version: 5 } })
+  await cell(page, 1, 'Quantity').setValue('2')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(statusOf(page)).toBe('Saved'))
+  expect(page.find('[aria-invalid="true"]').exists()).toBe(false)
+})
+
+async function openConflict() {
+  handlers.replace.mockImplementation(failWith(409, staleVersion))
+  const page = await openPage(invoiceId)
+  stopTheClock()
+  await field(page, 'Notes').setValue('My text')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(true))
+  return page
+}
+
+test('T-3: a conflict opens a dialog, and nothing more is saved by itself', async () => {
+  const page = await openConflict()
+
+  expect(page.get('dialog').attributes('open')).toBeDefined()
+  expect(page.get('dialog').text()).toContain(staleVersion.message)
+  expect(statusOf(page)).toBe('Not saved')
+
+  await buttonOf(page, 'Keep my text open')?.trigger('click')
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
+  expect(field(page, 'Notes').element.value).toBe('My text')
+  await field(page, 'Notes').setValue('My longer text')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 5)
+  await flushPromises()
+  expect(handlers.replace).toHaveBeenCalledOnce()
+  expect(page.get('[role="alert"]').text()).toBe(staleVersion.message)
+
+  // Save brings the dialog back, for a user who has copied the text.
+  await page.get('form').trigger('submit')
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(true))
+})
+
+test('the dialog loads the newer version, which can then be edited', async () => {
+  const page = await openConflict()
+  handlers.show.mockReturnValue({ data: {
+    ...invoice, version: 9, customer_id: 'customer-2', customer_name: 'Kedai Baru', notes: 'Their text', total_payable: '999.00',
+    lines: [{ ...savedLine, description: 'Their line' }, { ...savedLine, description: 'Another' }],
+  } })
+
+  await buttonOf(page, 'Load the newer version')?.trigger('click')
+
+  await vi.waitFor(() => expect(field(page, 'Notes').element.value).toBe('Their text'))
+  expect(field(page, 'Customer').element.value).toBe('Kedai Baru')
+  expect(cell(page, 1, 'Description').element.value).toBe('Their line')
+  expect(lines(page)).toHaveLength(2)
+  expect(totals(page)['Total payable']).toBe('RM 999.00')
+  expect(statusOf(page)).toBe('Saved')
+  expect(page.find('dialog').exists()).toBe(false)
+  expect(page.find('[role="alert"]').exists()).toBe(false)
+  expect(document.activeElement).toBe(field(page, 'Customer').element)
+
+  const sent = captureBody(handlers.replace, { ...invoice, version: 10 })
+  await field(page, 'Notes').setValue('Our text')
+  vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+  await vi.waitFor(() => expect(sent.body).toMatchObject({ version: 9, notes: 'Our text', customer_id: 'customer-2' }))
+})
+
+test('the dialog stays when the newer version could not be loaded', async () => {
+  const page = await openConflict()
+  handlers.show.mockImplementation(failWith(500, { message: 'Server Error' }))
+
+  await buttonOf(page, 'Load the newer version')?.trigger('click')
+
+  await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toContain('could not be loaded'))
+  expect(field(page, 'Notes').element.value).toBe('My text')
+})
+
+test('leaving the page saves first', async () => {
+  const sent = captureBody(handlers.replace, { ...invoice, version: 5 })
+  const page = await openPage(invoiceId)
+  await field(page, 'Notes').setValue('Last words')
+
+  await useRouter().push(`${companyPath}/customers`)
+
+  expect(sent.body).toMatchObject({ notes: 'Last words' })
+  expect(useRouter().currentRoute.value.path).toBe(`${companyPath}/customers`)
+})
+
+test('leaving a new invoice saves it without going to its address', async () => {
+  const page = await openPage()
+  await field(page, 'Notes').setValue('Last words')
+
+  await useRouter().push(`${companyPath}/customers`)
+
+  expect(handlers.create).toHaveBeenCalledOnce()
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+test('leaving asks first when the last changes could not be saved', async () => {
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  handlers.replace.mockImplementation(failWith(500, { message: 'Server Error' }))
+  const page = await openPage(invoiceId)
+  await field(page, 'Notes').setValue('Last words')
+
+  await useRouter().push(`${companyPath}/customers`)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(useRouter().currentRoute.value.path).toBe(`${pagePath}/${invoiceId}`)
+  expect(field(page, 'Notes').element.value).toBe('Last words')
+
+  confirm.mockReturnValue(true)
+  await useRouter().push(`${companyPath}/customers`)
+  expect(useRouter().currentRoute.value.path).toBe(`${companyPath}/customers`)
+})
+
+test('closing the tab asks first only while something is not saved', async () => {
+  const page = await openPage(invoiceId)
+  const close = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  expect(close()).toBe(false)
+
+  await field(page, 'Notes').setValue('Last words')
+  expect(close()).toBe(true)
+})
+
+test('opening an invoice again shows what was saved last', async () => {
+  await openPage(invoiceId)
+  mounted?.unmount()
+  handlers.show.mockReturnValue({ data: { ...invoice, version: 5, notes: 'Newer' } })
+
+  const page = await openPage(invoiceId)
+
+  expect(field(page, 'Notes').element.value).toBe('Newer')
 })
 
 test('the picker works with the keyboard and tells a screen reader what is chosen', async () => {

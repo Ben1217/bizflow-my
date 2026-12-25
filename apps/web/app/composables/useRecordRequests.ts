@@ -12,6 +12,8 @@ export function useRecordRequests(noun: string) {
   const fieldErrors = ref<FieldErrors>({})
   const requestError = ref('')
   const isPending = ref(false)
+  // Whether the last request was refused because of what is saved now.
+  const hasConflict = ref(false)
 
   function showFieldErrors(errors: FieldErrors, action = 'saved') {
     fieldErrors.value = errors
@@ -37,6 +39,7 @@ export function useRecordRequests(noun: string) {
     isPending.value = true
     requestError.value = ''
     fieldErrors.value = {}
+    hasConflict.value = false
 
     try {
       const response = await $fetch.raw<T & { message?: string, errors?: FieldErrors }>(url, {
@@ -54,6 +57,7 @@ export function useRecordRequests(noun: string) {
       else if (response.status === HTTP_CONFLICT && response._data?.message) {
         // Trying again would not help, so the server says what is in the way.
         requestError.value = response._data.message
+        hasConflict.value = true
       }
       else {
         requestError.value = `The ${noun} could not be ${action}. Try again.`
@@ -74,5 +78,5 @@ export function useRecordRequests(noun: string) {
     return await request(...options) !== null
   }
 
-  return { fieldErrors, requestError, isPending, refuse, request, send }
+  return { fieldErrors, requestError, isPending, hasConflict, refuse, request, send }
 }

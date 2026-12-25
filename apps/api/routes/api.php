@@ -25,7 +25,8 @@ Route::middleware('auth')->group(function () {
         Route::apiResource('customers', CustomerController::class);
         Route::apiResource('products', ProductController::class);
         Route::apiResource('products.stock-movements', StockMovementController::class)->only(['index', 'store']);
-        Route::apiResource('invoices', InvoiceController::class)->except('index');
+        Route::apiResource('invoices', InvoiceController::class);
+        Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate']);
         Route::get('stock', [StockController::class, 'index']);
     });
 });
