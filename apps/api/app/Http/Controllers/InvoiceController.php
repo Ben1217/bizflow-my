@@ -28,7 +28,7 @@ class InvoiceController extends Controller
     #[Authorize('view', 'invoice')]
     public function show(Company $company, SalesDocument $invoice): InvoiceResource
     {
-        return new InvoiceResource($invoice->load('lines'));
+        return new InvoiceResource($invoice->load(SalesDocument::SHOWN_RELATIONS));
     }
 
     #[Authorize('update', 'invoice')]

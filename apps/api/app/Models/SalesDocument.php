@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
@@ -28,11 +29,22 @@ class SalesDocument extends Model
     /** @use HasFactory<SalesDocumentFactory> */
     use BelongsToCompany, HasFactory, HasUlids;
 
+    // What InvoiceResource shows beside the document itself.
+    public const SHOWN_RELATIONS = ['customer', 'lines.product'];
+
     protected $attributes = [
         'type' => DocumentType::Invoice->value,
         'status' => DocumentStatus::Draft->value,
         'version' => 1,
     ];
+
+    /**
+     * @return BelongsTo<Customer, $this>
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
 
     /**
      * @return HasMany<SalesDocumentLine, $this>

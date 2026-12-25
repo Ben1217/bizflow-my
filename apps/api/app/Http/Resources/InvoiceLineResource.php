@@ -18,10 +18,13 @@ class InvoiceLineResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        return $this->only([
-            'product_id', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount',
-            'tax_rate_id', 'tax_name', 'tax_type_code', 'tax_percentage', 'tax_exemption_reason',
-            'gross', 'taxable', 'tax', 'total',
-        ]);
+        return [
+            'product_sku' => $this->product?->sku,
+            ...$this->only([
+                'product_id', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount',
+                'tax_rate_id', 'tax_name', 'tax_type_code', 'tax_percentage', 'tax_exemption_reason',
+                'gross', 'taxable', 'tax', 'total',
+            ]),
+        ];
     }
 }

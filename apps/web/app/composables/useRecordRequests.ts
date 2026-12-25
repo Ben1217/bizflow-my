@@ -27,21 +27,26 @@ export function useRecordRequests(noun: string) {
     isPending.value = false
   }
 
-  async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: Record<string, unknown>) {
+  /** Answers null when the request failed, and then the messages say why. */
+  async function request<T>(
+    url: string,
+    method: 'POST' | 'PUT' | 'DELETE',
+    body?: Record<string, unknown>,
+  ): Promise<{ body: T | undefined } | null> {
     const action = method === 'DELETE' ? 'deleted' : 'saved'
     isPending.value = true
     requestError.value = ''
     fieldErrors.value = {}
 
     try {
-      const response = await $fetch.raw<{ message?: string, errors?: FieldErrors }>(url, {
+      const response = await $fetch.raw<T & { message?: string, errors?: FieldErrors }>(url, {
         method,
         body,
         // A rejected field answers 422 with a body that says which one, so keep the body.
         ignoreResponseError: true,
       })
       if (response.ok) {
-        return true
+        return { body: response._data }
       }
       if (response.status === HTTP_UNPROCESSABLE && response._data?.errors) {
         showFieldErrors(response._data.errors, action)
@@ -61,8 +66,13 @@ export function useRecordRequests(noun: string) {
     finally {
       isPending.value = false
     }
-    return false
+    return null
   }
 
-  return { fieldErrors, requestError, isPending, refuse, send }
+  /** For forms that need no answer, only whether it worked. */
+  async function send(...options: Parameters<typeof request>) {
+    return await request(...options) !== null
+  }
+
+  return { fieldErrors, requestError, isPending, refuse, request, send }
 }

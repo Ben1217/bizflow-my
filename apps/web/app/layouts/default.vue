@@ -9,6 +9,7 @@ const menuItems = computed(() => {
     ...(company
       ? [
           { label: 'Company profile', to: `/companies/${company.id}/profile` },
+          { label: 'New invoice', to: `/companies/${company.id}/invoices/new` },
           { label: 'Customers', to: `/companies/${company.id}/customers` },
           { label: 'Products', to: `/companies/${company.id}/products` },
           { label: 'Stock', to: `/companies/${company.id}/stock` },

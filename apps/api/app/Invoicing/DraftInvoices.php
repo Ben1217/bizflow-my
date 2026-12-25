@@ -101,7 +101,7 @@ class DraftInvoices
         ])->save();
         $this->saveLines($draft, $this->rows($draft, $input['lines'], $amounts, $taxRates));
 
-        return $draft->load('lines');
+        return $draft->load(SalesDocument::SHOWN_RELATIONS);
     }
 
     /**
