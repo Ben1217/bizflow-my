@@ -1,44 +1,17 @@
 <?php
 
-use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\CompanyMember;
 use App\Models\User;
-use App\Tenancy\BelongsToCompany;
-use App\Tenancy\CurrentCompany;
 use App\Tenancy\NoCurrentCompanyException;
 use App\Tenancy\WrongCompanyException;
-use Illuminate\Database\Eloquent\Concerns\HasUlids;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Tests\Fixtures\Models\Nested\UnscopedRecord;
+use Tests\Support\ScopedRecord;
 
 uses(RefreshDatabase::class);
-
-// Stands in for customers, which arrive in Evening 5. It reuses an existing table, so no test table is needed.
-class ScopedRecord extends Model
-{
-    use BelongsToCompany, HasUlids;
-
-    protected $table = 'company_members';
-
-    protected $guarded = [];
-}
-
-function recordIn(Company $company): ScopedRecord
-{
-    $user = User::factory()->create();
-    $user->companies()->attach($company, ['role' => CompanyRole::Owner]);
-
-    return ScopedRecord::withoutGlobalScopes()->where('user_id', $user->id)->firstOrFail();
-}
-
-function currentCompany(): CurrentCompany
-{
-    return app(CurrentCompany::class);
-}
 
 beforeEach(function () {
     $this->company = Company::factory()->create();
@@ -133,13 +106,24 @@ test('T-25: the company is cleared after a request that fails', function () {
 
 test('T-25: every model with a company_id column uses the scope', function () {
     // The membership decides who may enter a company, so it is read before a company is set.
-    $exceptions = [CompanyMember::class];
+    $unscoped = array_diff(unscopedCompanyModels(app_path('Models'), 'App\\Models'), [CompanyMember::class]);
 
-    $unscoped = collect(File::files(app_path('Models')))
-        ->map(fn (SplFileInfo $file): string => 'App\\Models\\'.$file->getBasename('.php'))
-        ->reject(fn (string $class): bool => in_array($class, $exceptions, true))
-        ->filter(fn (string $class): bool => Schema::hasColumn((new $class)->getTable(), 'company_id'))
-        ->reject(fn (string $class): bool => in_array(BelongsToCompany::class, class_uses_recursive($class), true));
+    expect(array_values($unscoped))->toBe([]);
+});
 
-    expect($unscoped->values()->all())->toBe([]);
+test('T-25: the model check also finds a model in a subfolder', function () {
+    expect(unscopedCompanyModels(base_path('tests/Fixtures/Models'), 'Tests\\Fixtures\\Models'))
+        ->toBe([UnscopedRecord::class]);
+});
+
+test('T-25: every table with a company_id column has a model', function () {
+    $modelTables = collect(modelsIn(app_path('Models'), 'App\\Models'))
+        ->map(fn (string $class): string => (new $class)->getTable());
+
+    $companyTables = collect(Schema::getTableListing(Schema::getCurrentSchemaName(), schemaQualified: false))
+        ->filter(fn (string $table): bool => Schema::hasColumn($table, 'company_id'));
+
+    // Without a model, a table is only reachable through DB::table(), which no scope protects.
+    expect($companyTables)->toContain('company_members')
+        ->and($companyTables->diff($modelTables)->values()->all())->toBe([]);
 });

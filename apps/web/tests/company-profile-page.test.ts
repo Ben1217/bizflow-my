@@ -158,3 +158,15 @@ test('offers another try when the profile could not be loaded', async () => {
 
   await vi.waitFor(() => expect(page.find('form').exists()).toBe(true))
 })
+
+test('a company ID in the address cannot point the request at another API address', async () => {
+  const request = vi.spyOn(globalThis, 'fetch')
+
+  await mountSuspended(ProfilePage, { route: '/companies/..%2F..%2Fauth%2Fme/profile' })
+  await flushPromises()
+
+  const addresses = request.mock.calls.map(([address]) => String(address))
+  request.mockRestore()
+  expect(addresses).toContain('/api/companies/..%2F..%2Fauth%2Fme')
+  expect(addresses).not.toContain('/api/companies/../../auth/me')
+})
