@@ -62,3 +62,24 @@ test('says the user could not be loaded when the API fails', async () => {
 
   await vi.waitFor(() => expect(layout.get('header').text()).toContain('User unavailable'))
 })
+
+test('links to the profile of the current company', async () => {
+  respond.mockReturnValue(signedIn)
+
+  const layout = await mountLayout()
+
+  await vi.waitFor(() => expect(layout.get('nav').text()).toContain('Company profile'))
+  expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/profile')
+})
+
+test('hides the profile link when nobody is signed in', async () => {
+  respond.mockImplementation((event) => {
+    setResponseStatus(event, 401)
+    return { message: 'Unauthenticated.' }
+  })
+
+  const layout = await mountLayout()
+
+  await vi.waitFor(() => expect(layout.get('header').text()).toContain('Not signed in'))
+  expect(layout.get('nav').text()).not.toContain('Company profile')
+})

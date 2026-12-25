@@ -1,9 +1,14 @@
 <script setup lang="ts">
-const menuItems = [
-  { label: 'System health', to: '/' },
-]
-
 const { data, error } = useCurrentUser()
+
+const menuItems = computed(() => {
+  // Until a user can switch companies, the first membership is the current company.
+  const company = data.value?.data.companies[0]
+  return [
+    { label: 'System health', to: '/' },
+    ...(company ? [{ label: 'Company profile', to: `/companies/${company.id}/profile` }] : []),
+  ]
+})
 
 const userLabel = computed(() => {
   if (error.value) {
