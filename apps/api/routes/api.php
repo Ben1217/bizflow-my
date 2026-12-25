@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
@@ -8,4 +9,10 @@ Route::get('/health', HealthController::class);
 
 Route::middleware('auth')->group(function () {
     Route::get('/auth/me', CurrentUserController::class);
+
+    // Every route that touches company data belongs in this group.
+    Route::middleware('company')->prefix('companies/{company}')->group(function () {
+        Route::get('/', [CompanyController::class, 'show']);
+        Route::put('/', [CompanyController::class, 'update']);
+    });
 });

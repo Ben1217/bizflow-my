@@ -9,3 +9,9 @@ parameters:
         - routes
 
     level: 8
+
+    ignoreErrors:
+        # The first model to use this trait is Customer, in Evening 5. Remove this entry then.
+        -
+            identifier: trait.unused
+            path: app/Tenancy/BelongsToCompany.php

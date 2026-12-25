@@ -3,7 +3,10 @@
 namespace App\Providers;
 
 use App\Auth\DevelopmentActor;
+use App\Models\User;
+use App\Tenancy\CurrentCompany;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use RuntimeException;
 
@@ -14,7 +17,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(CurrentCompany::class);
     }
 
     /**
@@ -25,6 +28,9 @@ class AppServiceProvider extends ServiceProvider
         $this->refuseDevDriverInProduction();
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));
+
+        // The development actor may do everything. Anyone else is refused until M6 adds the role rules.
+        Gate::before(fn (User $user): ?bool => DevelopmentActor::isActive() ? true : null);
     }
 
     private function refuseDevDriverInProduction(): void
