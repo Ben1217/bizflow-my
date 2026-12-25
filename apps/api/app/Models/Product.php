@@ -3,12 +3,15 @@
 namespace App\Models;
 
 use App\Tenancy\BelongsToCompany;
+use App\Tenancy\CompanyBuilder;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'sku',
@@ -44,6 +47,37 @@ class Product extends Model
     public function defaultTaxRate(): BelongsTo
     {
         return $this->belongsTo(TaxRate::class);
+    }
+
+    /**
+     * Empty until the first change of stock.
+     *
+     * @return HasOne<StockLevel, $this>
+     */
+    public function stockLevel(): HasOne
+    {
+        return $this->hasOne(StockLevel::class);
+    }
+
+    public function currentStock(): string
+    {
+        return $this->stockLevel->quantity ?? '0.0000';
+    }
+
+    /**
+     * Finds products by a part of their SKU or name. An empty text finds them all.
+     *
+     * @param  CompanyBuilder<self>  $query
+     */
+    #[Scope]
+    protected function matching(CompanyBuilder $query, string $search): void
+    {
+        // In LIKE, % and _ stand for any text, so they are escaped to search for the characters themselves.
+        $escaped = addcslashes($search, '\\%_');
+
+        if ($escaped !== '') {
+            $query->whereAny(['sku', 'name'], 'like', "%{$escaped}%");
+        }
     }
 
     /**

@@ -7,7 +7,7 @@ use App\Http\Resources\ProductListResource;
 use App\Http\Resources\ProductResource;
 use App\Models\Company;
 use App\Models\Product;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -17,20 +17,16 @@ class ProductController extends Controller
 {
     private const PER_PAGE = 20;
 
-    private const SEARCHABLE = ['sku', 'name'];
-
     #[Authorize('viewAny', Product::class)]
     public function index(Request $request): AnonymousResourceCollection
     {
         $request->validate(['search' => ['nullable', 'string', 'max:300']]);
-        // In LIKE, % and _ stand for any text, so they are escaped to search for the characters themselves.
-        $search = addcslashes($request->string('search')->value(), '\\%_');
 
         // The ID makes the order stable when names repeat, so no product is skipped between pages.
         return ProductListResource::collection(
             Product::query()
                 ->with('defaultTaxRate')
-                ->when($search !== '', fn (Builder $query) => $query->whereAny(self::SEARCHABLE, 'like', "%{$search}%"))
+                ->matching($request->string('search')->value())
                 ->orderBy('name')
                 ->orderBy('id')
                 ->paginate(self::PER_PAGE),
@@ -58,10 +54,8 @@ class ProductController extends Controller
     }
 
     #[Authorize('delete', 'product')]
-    public function destroy(Company $company, Product $product): Response
+    public function destroy(Company $company, Product $product): Response|JsonResponse
     {
-        $product->delete();
-
-        return response()->noContent();
+        return $this->deleteUnlessUsed($product, 'This product has stock history, so it cannot be deleted.');
     }
 }

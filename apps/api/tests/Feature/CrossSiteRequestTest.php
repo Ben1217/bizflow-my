@@ -24,6 +24,7 @@ beforeEach(function () {
             'address_line_3', 'postcode', 'city', 'state', 'country_code', 'phone', 'email',
         ], ''),
         'name' => 'Changed name',
+        'allow_negative_stock' => false,
     ];
 });
 

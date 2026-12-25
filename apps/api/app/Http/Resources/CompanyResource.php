@@ -32,6 +32,7 @@ class CompanyResource extends JsonResource
             'country_code' => $this->country_code,
             'phone' => $this->phone,
             'email' => $this->email,
+            'allow_negative_stock' => $this->allow_negative_stock,
         ];
     }
 }

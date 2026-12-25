@@ -29,6 +29,7 @@ function profile(array $changes = []): array
         'country_code' => 'MYS',
         'phone' => '+60 3-1234 5678',
         'email' => 'accounts@example.test',
+        'allow_negative_stock' => true,
         ...$changes,
     ];
 }
@@ -61,10 +62,14 @@ test('optional fields can be cleared', function () {
     $this->company->update(profile());
     $empty = array_fill_keys(array_keys(profile()), '');
 
-    $this->putJson($this->url, [...$empty, 'name' => 'Only a name'])->assertOk();
+    $this->putJson($this->url, [...$empty, 'name' => 'Only a name', 'allow_negative_stock' => false])->assertOk();
 
     expect($this->company->fresh()?->only(array_keys(profile())))
-        ->toBe([...array_fill_keys(array_keys(profile()), null), 'name' => 'Only a name']);
+        ->toBe([...array_fill_keys(array_keys(profile()), null), 'name' => 'Only a name', 'allow_negative_stock' => false]);
+});
+
+test('a new company does not allow negative stock', function () {
+    $this->getJson($this->url)->assertOk()->assertJsonPath('data.allow_negative_stock', false);
 });
 
 test('rejects an invalid field and keeps the saved profile', function (string $field, mixed $value) {
@@ -93,6 +98,8 @@ test('rejects an invalid field and keeps the saved profile', function (string $f
     'long phone' => ['phone', str_repeat('1', 21)],
     'wrong email' => ['email', 'not-an-email'],
     'array instead of text' => ['city', ['Kuala Lumpur']],
+    'missing stock setting' => ['allow_negative_stock', null],
+    'stock setting in words' => ['allow_negative_stock', 'maybe'],
 ]);
 
 test('rejects a request that leaves out a field', function () {

@@ -33,6 +33,7 @@ class UpdateCompanyRequest extends FormRequest
             'country_code' => ['present', 'nullable', 'string', 'regex:/^[A-Z]{3}$/D'],
             'phone' => ['present', 'nullable', 'string', 'max:20', 'regex:/^\+?[0-9 ()-]+$/D'],
             'email' => ['present', 'nullable', 'string', 'email', 'max:320'],
+            'allow_negative_stock' => ['required', 'boolean'],
         ];
     }
 
