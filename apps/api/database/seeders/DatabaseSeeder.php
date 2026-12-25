@@ -6,15 +6,12 @@ use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     /**
      * Seed the application's database.
      */
@@ -32,5 +29,8 @@ class DatabaseSeeder extends Seeder
                 $owner->companies()->attach($company, ['role' => CompanyRole::Owner]);
             }
         });
+
+        // For companies made before default tax rates existed.
+        $this->call(DefaultTaxRateSeeder::class);
     }
 }

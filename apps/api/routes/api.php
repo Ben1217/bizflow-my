@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CurrentUserController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\TaxRateController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -14,5 +16,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('company')->prefix('companies/{company}')->group(function () {
         Route::get('/', [CompanyController::class, 'show']);
         Route::put('/', [CompanyController::class, 'update']);
+
+        Route::apiResource('tax-rates', TaxRateController::class)->parameter('tax-rates', 'taxRate');
+        Route::apiResource('customers', CustomerController::class);
     });
 });

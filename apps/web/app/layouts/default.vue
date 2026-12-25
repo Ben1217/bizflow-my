@@ -6,7 +6,13 @@ const menuItems = computed(() => {
   const company = data.value?.data.companies[0]
   return [
     { label: 'System health', to: '/' },
-    ...(company ? [{ label: 'Company profile', to: `/companies/${company.id}/profile` }] : []),
+    ...(company
+      ? [
+          { label: 'Company profile', to: `/companies/${company.id}/profile` },
+          { label: 'Customers', to: `/companies/${company.id}/customers` },
+          { label: 'Tax rates', to: `/companies/${company.id}/tax-rates` },
+        ]
+      : []),
   ]
 })
 

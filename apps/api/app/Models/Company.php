@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\CopyDefaultTaxRates;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -28,4 +29,10 @@ class Company extends Model
 {
     /** @use HasFactory<CompanyFactory> */
     use HasFactory, HasUlids;
+
+    protected static function booted(): void
+    {
+        // Create companies inside a transaction, so that none is left behind with only some of its tax rates.
+        static::created(fn (Company $company) => app(CopyDefaultTaxRates::class)->handle($company));
+    }
 }

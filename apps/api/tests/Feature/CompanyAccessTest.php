@@ -104,6 +104,16 @@ test('T-24: the 404 comes before the permission check', function () {
 });
 
 /**
+ * A route with a record in its address needs a real one here, or it answers 404 before it checks permission.
+ *
+ * @return array<string, string>
+ */
+function routeRecords(Company $company): array
+{
+    return ['taxRate' => taxRateIn($company)->id, 'customer' => customerIn($company)->id];
+}
+
+/**
  * Names the protected routes that do not answer 403 to a member without permissions, so they forgot to ask.
  *
  * @param  array<string, string>  $records
@@ -124,10 +134,7 @@ test('every protected route checks permission', function () {
     $company = Company::factory()->create();
     $this->actingAs(memberOf($company));
 
-    // A route with a record in its address needs a real one here, for example 'customer' => a customer's ID.
-    $records = [];
-
-    expect(routesWithoutPermissionCheck($company, $records))->toBe([]);
+    expect(routesWithoutPermissionCheck($company, routeRecords($company)))->toBe([]);
 });
 
 test('the permission check walk reaches routes with a record in the address', function () {
@@ -140,7 +147,7 @@ test('the permission check walk reaches routes with a record in the address', fu
     });
     $this->actingAs(memberOf($company));
 
-    expect(routesWithoutPermissionCheck($company, ['record' => $record->id]))
+    expect(routesWithoutPermissionCheck($company, [...routeRecords($company), 'record' => $record->id]))
         ->toBe(['GET '.COMPANY_PREFIX.'/unchecked/{record}']);
 });
 

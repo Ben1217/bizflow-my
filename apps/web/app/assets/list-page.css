@@ -1,0 +1,44 @@
+/* Shared by the list pages, which load it as a scoped style. */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #1d4ed8;
+}
+
+.request-error {
+  color: #b91c1c;
+}
+
+.table-frame {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #d1d5db;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+th {
+  overflow-wrap: normal;
+}
+
+.actions {
+  display: flex;
+  gap: 1rem;
+}
+
+button {
+  min-height: 44px;
+  padding: 0 1rem;
+  font: inherit;
+}

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Stands in for customers, which arrive in Evening 5. It reuses an existing table, so no test table is needed.
+ * Stands in for any model that belongs to a company. It reuses an existing table, so no test table is needed.
  */
 class ScopedRecord extends Model
 {
