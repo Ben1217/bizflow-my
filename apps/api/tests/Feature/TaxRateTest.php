@@ -144,7 +144,8 @@ test('tax type E cannot be saved without the exempt flag', function (?string $re
 
 test('the exempt flag cannot be saved with another tax type than E', function (string $type) {
     $rate = taxRateIn($this->company);
-    $body = taxRate(['tax_type_code' => $type, 'is_exempt' => true, 'exemption_reason' => 'Certificate ABC-123']);
+    $body = taxRate(['tax_type_code' => $type, 'percentage' => '0.00', 'is_exempt' => true,
+        'exemption_reason' => 'Certificate ABC-123']);
 
     foreach ([$this->postJson($this->url, $body), $this->putJson("{$this->url}/{$rate->id}", $body)] as $response) {
         $response->assertUnprocessable()->assertOnlyJsonValidationErrors([
@@ -155,17 +156,53 @@ test('the exempt flag cannot be saved with another tax type than E', function (s
     expect(DB::table('tax_rates')->where('is_exempt', true)->exists())->toBeFalse();
 })->with(['01', '02', '03', '04', '05', '06']);
 
-test('the percentage of an exempt rate is not limited', function (string $percentage) {
+test('an exempt rate cannot have another percentage than 0', function (string $percentage) {
+    $rate = taxRateIn($this->company);
+    $body = taxRate(['tax_type_code' => 'E', 'percentage' => $percentage, 'is_exempt' => true,
+        'exemption_reason' => 'Certificate ABC-123']);
+
+    foreach ([$this->postJson($this->url, $body), $this->putJson("{$this->url}/{$rate->id}", $body)] as $response) {
+        $response->assertUnprocessable()
+            ->assertOnlyJsonValidationErrors(['percentage' => 'An exempt tax rate must be 0%.']);
+    }
+
+    expect(DB::table('tax_rates')->where('is_exempt', true)->exists())->toBeFalse();
+})->with(['0.01', '8.00', '101', '-1']);
+
+test('an exempt rate of 0 can be written in different ways', function (string|int $percentage) {
     $this->postJson($this->url, taxRate(['tax_type_code' => 'E', 'percentage' => $percentage,
         'is_exempt' => true, 'exemption_reason' => 'Certificate ABC-123']))
         ->assertCreated()
-        ->assertJsonPath('data.percentage', $percentage);
-})->with(['0.00', '8.00']);
+        ->assertJsonPath('data.percentage', '0.00');
+})->with([0, '0', '0.00']);
 
 test('the database also refuses an exempt rate without a reason', function (?string $reason) {
-    expect(fn () => taxRateIn($this->company, ['is_exempt' => true, 'exemption_reason' => $reason]))
+    expect(fn () => taxRateIn($this->company, ['tax_type_code' => 'E', 'percentage' => '0.00', 'is_exempt' => true,
+        'exemption_reason' => $reason]))
         ->toThrow(QueryException::class, 'tax_rates_exemption_reason_check');
 })->with(['no reason' => [null], 'only spaces' => ['   ']]);
+
+test('the database also refuses tax type E without the exempt flag, and the flag without type E', function (string $type, bool $isExempt) {
+    $rate = taxRateIn($this->company);
+    $changes = ['tax_type_code' => $type, 'percentage' => '0.00', 'is_exempt' => $isExempt,
+        'exemption_reason' => 'Certificate ABC-123'];
+
+    expect(fn () => taxRateIn($this->company, $changes))
+        ->toThrow(QueryException::class, 'tax_rates_exempt_type_check')
+        ->and(fn () => DB::table('tax_rates')->where('id', $rate->id)->update($changes))
+        ->toThrow(QueryException::class, 'tax_rates_exempt_type_check');
+})->with(['type E, not exempt' => ['E', false], 'type 02, exempt' => ['02', true]]);
+
+test('the database also refuses an exempt rate with another percentage than 0', function () {
+    $rate = taxRateIn($this->company);
+    $changes = ['tax_type_code' => 'E', 'percentage' => '0.01', 'is_exempt' => true,
+        'exemption_reason' => 'Certificate ABC-123'];
+
+    expect(fn () => taxRateIn($this->company, $changes))
+        ->toThrow(QueryException::class, 'tax_rates_exempt_percentage_check')
+        ->and(fn () => DB::table('tax_rates')->where('id', $rate->id)->update($changes))
+        ->toThrow(QueryException::class, 'tax_rates_exempt_percentage_check');
+});
 
 test('T-24: a tax rate of another company looks like one that does not exist', function (string $method) {
     config(['app.debug' => false]);
