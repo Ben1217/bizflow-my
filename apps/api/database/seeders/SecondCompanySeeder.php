@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -16,8 +15,6 @@ use Illuminate\Support\Str;
  */
 class SecondCompanySeeder extends Seeder
 {
-    use WithoutModelEvents;
-
     public const EMAIL = 'second-owner@bizflow.test';
 
     public function run(): void

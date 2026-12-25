@@ -3,6 +3,7 @@
 namespace App\Tenancy;
 
 use App\Models\Company;
+use Closure;
 
 /**
  * Holds the company that the running request or job works for.
@@ -19,6 +20,26 @@ class CurrentCompany
     public function clear(): void
     {
         $this->company = null;
+    }
+
+    /**
+     * Works for one company for the length of the callback, then goes back to the company before it, if any.
+     *
+     * @template TReturn
+     *
+     * @param  Closure(): TReturn  $callback
+     * @return TReturn
+     */
+    public function runFor(Company $company, Closure $callback): mixed
+    {
+        $previous = $this->company;
+        $this->company = $company;
+
+        try {
+            return $callback();
+        } finally {
+            $this->company = $previous;
+        }
     }
 
     /**

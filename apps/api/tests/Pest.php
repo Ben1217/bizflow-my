@@ -2,6 +2,7 @@
 
 use App\Enums\CompanyRole;
 use App\Models\Company;
+use App\Models\TaxRate;
 use App\Models\User;
 use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CurrentCompany;
@@ -44,6 +45,14 @@ function recordIn(Company $company): ScopedRecord
     $user->companies()->attach($company, ['role' => CompanyRole::Owner]);
 
     return ScopedRecord::withoutGlobalScopes()->where('user_id', $user->id)->firstOrFail();
+}
+
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function taxRateIn(Company $company, array $attributes = []): TaxRate
+{
+    return currentCompany()->runFor($company, fn (): TaxRate => TaxRate::factory()->create($attributes));
 }
 
 /**
