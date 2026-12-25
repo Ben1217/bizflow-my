@@ -64,6 +64,19 @@ test('shows, replaces and deletes a tax rate', function () {
     $this->assertDatabaseMissing('tax_rates', ['id' => $id]);
 });
 
+test('a tax rate that a product uses cannot be deleted', function () {
+    $rate = taxRateIn($this->company);
+    $product = productIn($this->company, ['default_tax_rate_id' => $rate->id]);
+
+    $this->deleteJson("{$this->url}/{$rate->id}")
+        ->assertConflict()
+        ->assertExactJson(['message' => 'Products still use this tax rate, so it cannot be deleted.']);
+    $this->assertDatabaseHas('tax_rates', ['id' => $rate->id]);
+
+    currentCompany()->runFor($this->company, fn () => $product->delete());
+    $this->deleteJson("{$this->url}/{$rate->id}")->assertNoContent();
+});
+
 test('lists the tax rates of the current company by name, in pages', function () {
     foreach (range(1, 21) as $number) {
         taxRateIn($this->company, ['name' => sprintf('Rate %02d', $number)]);

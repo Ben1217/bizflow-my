@@ -1,0 +1,74 @@
+<?php
+
+use App\Auth\DevelopmentActor;
+use App\Models\Company;
+use App\Models\Customer;
+use App\Models\Product;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\SecondCompanySeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+
+uses(RefreshDatabase::class);
+
+function demoCompany(): Company
+{
+    return User::where('email', DevelopmentActor::EMAIL)->firstOrFail()->companies()->sole();
+}
+
+test('seeds one company with a few customers and 30 products', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    expect(Company::count())->toBe(1)
+        ->and(DB::table('customers')->where('company_id', demoCompany()->id)->count())->toBe(5)
+        ->and(DB::table('products')->where('company_id', demoCompany()->id)->count())->toBe(30);
+});
+
+test('seeding again adds nothing and keeps changes', function () {
+    $this->seed(DatabaseSeeder::class);
+    currentCompany()->runFor(demoCompany(), function (): void {
+        Product::query()->firstOrFail()->update(['name' => 'Changed by hand']);
+        Customer::query()->firstOrFail()->delete();
+    });
+
+    $this->seed(DatabaseSeeder::class);
+
+    expect(DB::table('products')->count())->toBe(30)
+        ->and(DB::table('products')->where('name', 'Changed by hand')->count())->toBe(1)
+        ->and(DB::table('customers')->count())->toBe(4);
+});
+
+test('demo data stays out of other companies', function () {
+    $this->seed(SecondCompanySeeder::class);
+    $this->seed(DatabaseSeeder::class);
+
+    expect(DB::table('products')->distinct()->pluck('company_id')->all())->toBe([demoCompany()->id])
+        ->and(DB::table('customers')->distinct()->pluck('company_id')->all())->toBe([demoCompany()->id]);
+});
+
+test('demo products also work when the default tax rates were deleted', function () {
+    $this->seed(DatabaseSeeder::class);
+    DB::table('products')->delete();
+    DB::table('tax_rates')->delete();
+    taxRateIn(demoCompany(), ['name' => 'Own rate']);
+
+    $this->seed(DatabaseSeeder::class);
+
+    expect(DB::table('products')->count())->toBe(30)
+        ->and(DB::table('tax_rates')->where('name', 'Own rate')->count())->toBe(1);
+});
+
+test('every demo record could also be saved through its form', function (string $records) {
+    $this->seed(DatabaseSeeder::class);
+    config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
+    $url = '/api/companies/'.demoCompany()->id."/{$records}";
+
+    $ids = DB::table($records)->pluck('id');
+
+    expect($ids)->not->toBeEmpty();
+    foreach ($ids as $id) {
+        $record = $this->getJson("{$url}/{$id}")->assertOk()->json('data');
+        $this->putJson("{$url}/{$id}", array_diff_key($record, ['id' => true, 'tin_status' => true]))->assertOk();
+    }
+})->with(['customers', 'products']);

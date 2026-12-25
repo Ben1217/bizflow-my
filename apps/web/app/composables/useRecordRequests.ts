@@ -1,5 +1,6 @@
 export type FieldErrors = Partial<Record<string, string[]>>
 
+const HTTP_CONFLICT = 409
 const HTTP_UNPROCESSABLE = 422
 
 /**
@@ -19,7 +20,7 @@ export function useRecordRequests(noun: string) {
     fieldErrors.value = {}
 
     try {
-      const response = await $fetch.raw<{ errors?: FieldErrors }>(url, {
+      const response = await $fetch.raw<{ message?: string, errors?: FieldErrors }>(url, {
         method,
         body,
         // A rejected field answers 422 with a body that says which one, so keep the body.
@@ -31,6 +32,10 @@ export function useRecordRequests(noun: string) {
       if (response.status === HTTP_UNPROCESSABLE && response._data?.errors) {
         fieldErrors.value = response._data.errors
         requestError.value = `The ${noun} was not ${action}. Check the marked fields.`
+      }
+      else if (response.status === HTTP_CONFLICT && response._data?.message) {
+        // Trying again would not help, so the server says what is in the way.
+        requestError.value = response._data.message
       }
       else {
         requestError.value = `The ${noun} could not be ${action}. Try again.`

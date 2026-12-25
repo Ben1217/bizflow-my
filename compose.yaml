@@ -1,6 +1,17 @@
 
 services:
 
+  # Prepares a fresh clone, then stops. "make up" runs it first.
+  setup:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    working_dir: /project
+    volumes:
+      - .:/project
+    command: sh docker/setup.sh
+    profiles: ["setup"]
+
   # Laravel backend
   app:
     build:
@@ -70,6 +81,14 @@ services:
       - "3000"
     environment:
       NUXT_TELEMETRY_DISABLED: "1"
+    # The first start installs packages, so "make up" waits until the site really answers
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 600s
+      start_interval: 5s
     restart: unless-stopped
 
   # MySQL database

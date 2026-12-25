@@ -3,6 +3,7 @@
 use App\Enums\CompanyRole;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Tenancy\BelongsToCompany;
@@ -62,6 +63,14 @@ function taxRateIn(Company $company, array $attributes = []): TaxRate
 function customerIn(Company $company, array $attributes = []): Customer
 {
     return currentCompany()->runFor($company, fn (): Customer => Customer::factory()->create($attributes));
+}
+
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function productIn(Company $company, array $attributes = []): Product
+{
+    return currentCompany()->runFor($company, fn (): Product => Product::factory()->create($attributes));
 }
 
 /**

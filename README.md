@@ -1,1 +1,58 @@
-# bizflow-my
+# InvoiceDesk
+
+An invoicing app for small businesses in Malaysia, prepared for LHDN's MyInvois e-Invoice system.
+It is under development and runs on your own computer only.
+
+- `apps/api`: the backend, Laravel with MySQL and Redis
+- `apps/web`: the frontend, Nuxt
+- `apps/fake-myinvois`: a stand-in for LHDN's server, for development
+
+## Start it
+
+You need Docker with Compose, and `make`.
+
+```sh
+make up
+make seed
+```
+
+Then open <http://localhost:8080>. The first `make up` takes several minutes, because it builds the images and
+installs all packages.
+
+- `make up` creates the two `.env` files and the app key when they are missing, installs the PHP packages and starts
+  everything.
+- `make seed` creates the database tables and adds a fictitious company with 5 customers and 30 products.
+  It only adds what is missing, so you can run it again without losing your changes.
+
+There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
+
+| Address | What it is |
+| --- | --- |
+| <http://localhost:8080> | The app |
+| <http://localhost:8080/horizon> | Background jobs |
+| <http://localhost:8025> | Emails the app sends, none of which leave your computer |
+
+The database password is in both `.env` and `apps/api/.env`. Change it in both files, before the first `make up`.
+
+## Run the checks
+
+```sh
+make test                                                             # backend tests, in their own database
+docker compose exec app ./vendor/bin/pint --test                      # PHP code style
+docker compose exec app ./vendor/bin/phpstan analyse --memory-limit=1G
+docker compose exec web-dev npm test                                  # frontend tests
+docker compose exec web-dev npm run lint
+docker compose exec web-dev npm run typecheck
+```
+
+GitHub runs the same checks on every push.
+
+## What works so far
+
+- Company profile
+- Tax rates, with the Malaysian SST rates as defaults
+- Customers, with search and encrypted ID numbers
+- Products, with exact prices, LHDN classification codes and a default tax rate
+- Each company sees only its own data
+
+Not built yet: invoices, PDF files, stock quantities, payments, sending to LHDN, a dashboard, and login.

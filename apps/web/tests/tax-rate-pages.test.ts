@@ -116,6 +116,18 @@ test('deletes a tax rate only after confirmation, then reloads the list', async 
   expect(handlers.remove).toHaveBeenCalledOnce()
 })
 
+test('shows why a tax rate that products use cannot be deleted', async () => {
+  vi.stubGlobal('confirm', () => true)
+  const message = 'Products still use this tax rate, so it cannot be deleted.'
+  handlers.remove.mockImplementation(failWith(409, { message }))
+  const page = await mountPage(ListPage, pagePath)
+
+  await page.get('[aria-label="Delete Service Tax 8%"]').trigger('click')
+
+  await vi.waitFor(() => expect(page.get('[role="alert"]').text()).toBe(message))
+  expect(page.text()).toContain('Service Tax 8%')
+})
+
 test('creates a tax rate and returns to the list', async () => {
   let body: unknown
   handlers.create.mockImplementation(async (event) => {

@@ -4,6 +4,7 @@ use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\ProductController;
 use App\Http\Controllers\TaxRateController;
 use Illuminate\Support\Facades\Route;
 
@@ -19,5 +20,6 @@ Route::middleware('auth')->group(function () {
 
         Route::apiResource('tax-rates', TaxRateController::class)->parameter('tax-rates', 'taxRate');
         Route::apiResource('customers', CustomerController::class);
+        Route::apiResource('products', ProductController::class);
     });
 });
