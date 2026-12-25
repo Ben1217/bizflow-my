@@ -12,7 +12,7 @@ const { id, initial } = defineProps<{ id?: string, initial?: TaxRateFields }>()
 
 const paths = useCompanyPaths()
 const listPath = `${paths.page}/tax-rates`
-const { fieldErrors, requestError, isPending, send } = useRecordRequests('tax rate')
+const { fieldErrors, requestError, isPending, refuse, send } = useRecordRequests('tax rate')
 
 const form = reactive<TaxRateFields>({
   name: initial?.name ?? '',
@@ -23,6 +23,12 @@ const form = reactive<TaxRateFields>({
 })
 
 async function save() {
+  const errors = exemptionErrors(form)
+  if (Object.keys(errors).length > 0) {
+    await refuse(errors)
+    return
+  }
+
   const url = `${paths.api}/tax-rates`
   // The reason field is hidden for a rate that is not exempt, so its old text is not sent either.
   const body = { ...form, exemption_reason: form.is_exempt ? form.exemption_reason : null }

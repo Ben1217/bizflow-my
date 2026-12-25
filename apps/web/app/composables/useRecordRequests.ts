@@ -13,6 +13,20 @@ export function useRecordRequests(noun: string) {
   const requestError = ref('')
   const isPending = ref(false)
 
+  function showFieldErrors(errors: FieldErrors, action = 'saved') {
+    fieldErrors.value = errors
+    requestError.value = `The ${noun} was not ${action}. Check the marked fields.`
+  }
+
+  /** Shows errors that the form found itself, without a request. */
+  async function refuse(errors: FieldErrors) {
+    // RecordForm moves the focus to the wrong field when a save attempt ends, so this counts as one.
+    isPending.value = true
+    await nextTick()
+    showFieldErrors(errors)
+    isPending.value = false
+  }
+
   async function send(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: Record<string, unknown>) {
     const action = method === 'DELETE' ? 'deleted' : 'saved'
     isPending.value = true
@@ -30,8 +44,7 @@ export function useRecordRequests(noun: string) {
         return true
       }
       if (response.status === HTTP_UNPROCESSABLE && response._data?.errors) {
-        fieldErrors.value = response._data.errors
-        requestError.value = `The ${noun} was not ${action}. Check the marked fields.`
+        showFieldErrors(response._data.errors, action)
       }
       else if (response.status === HTTP_CONFLICT && response._data?.message) {
         // Trying again would not help, so the server says what is in the way.
@@ -51,5 +64,5 @@ export function useRecordRequests(noun: string) {
     return false
   }
 
-  return { fieldErrors, requestError, isPending, send }
+  return { fieldErrors, requestError, isPending, refuse, send }
 }

@@ -118,7 +118,7 @@ test('rejects an invalid field and saves nothing', function (string $field, mixe
 
 test('an exempt rate without a reason cannot be saved', function (?string $reason) {
     $rate = taxRateIn($this->company);
-    $body = taxRate(['is_exempt' => true, 'exemption_reason' => $reason]);
+    $body = taxRate(['tax_type_code' => 'E', 'is_exempt' => true, 'exemption_reason' => $reason]);
 
     $this->postJson($this->url, $body)
         ->assertUnprocessable()
@@ -129,6 +129,38 @@ test('an exempt rate without a reason cannot be saved', function (?string $reaso
 
     expect(DB::table('tax_rates')->where('is_exempt', true)->exists())->toBeFalse();
 })->with(['no reason' => [null], 'empty' => [''], 'only spaces' => ['   ']]);
+
+test('tax type E cannot be saved without the exempt flag', function (?string $reason) {
+    $rate = taxRateIn($this->company);
+    $body = taxRate(['tax_type_code' => 'E', 'is_exempt' => false, 'exemption_reason' => $reason]);
+
+    foreach ([$this->postJson($this->url, $body), $this->putJson("{$this->url}/{$rate->id}", $body)] as $response) {
+        $response->assertUnprocessable()
+            ->assertOnlyJsonValidationErrors(['is_exempt' => 'Tax type E (Tax exemption) must be marked as exempt.']);
+    }
+
+    expect(DB::table('tax_rates')->pluck('tax_type_code')->all())->toBe(['02']);
+})->with(['no reason' => [null], 'with a reason' => ['Certificate ABC-123']]);
+
+test('the exempt flag cannot be saved with another tax type than E', function (string $type) {
+    $rate = taxRateIn($this->company);
+    $body = taxRate(['tax_type_code' => $type, 'is_exempt' => true, 'exemption_reason' => 'Certificate ABC-123']);
+
+    foreach ([$this->postJson($this->url, $body), $this->putJson("{$this->url}/{$rate->id}", $body)] as $response) {
+        $response->assertUnprocessable()->assertOnlyJsonValidationErrors([
+            'tax_type_code' => 'An exempt tax rate must use tax type E (Tax exemption).',
+        ]);
+    }
+
+    expect(DB::table('tax_rates')->where('is_exempt', true)->exists())->toBeFalse();
+})->with(['01', '02', '03', '04', '05', '06']);
+
+test('the percentage of an exempt rate is not limited', function (string $percentage) {
+    $this->postJson($this->url, taxRate(['tax_type_code' => 'E', 'percentage' => $percentage,
+        'is_exempt' => true, 'exemption_reason' => 'Certificate ABC-123']))
+        ->assertCreated()
+        ->assertJsonPath('data.percentage', $percentage);
+})->with(['0.00', '8.00']);
 
 test('the database also refuses an exempt rate without a reason', function (?string $reason) {
     expect(fn () => taxRateIn($this->company, ['is_exempt' => true, 'exemption_reason' => $reason]))
