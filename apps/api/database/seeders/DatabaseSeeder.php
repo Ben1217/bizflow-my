@@ -32,5 +32,6 @@ class DatabaseSeeder extends Seeder
 
         // For companies made before default tax rates existed.
         $this->call(DefaultTaxRateSeeder::class);
+        $this->call(DemoDataSeeder::class);
     }
 }
