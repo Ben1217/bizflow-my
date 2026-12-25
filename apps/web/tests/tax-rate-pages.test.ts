@@ -57,7 +57,10 @@ afterEach(() => vi.unstubAllGlobals())
 test('lists the tax rates with their type, percentage and exemption', async () => {
   handlers.list.mockReturnValue(listOf([
     rate,
-    { ...rate, id: 'other', name: 'Exempt', tax_type_code: 'E', is_exempt: true, exemption_reason: 'Certificate 1' },
+    {
+      ...rate, id: 'other', name: 'Exempt', tax_type_code: 'E', percentage: '0.00', is_exempt: true,
+      exemption_reason: 'Certificate 1',
+    },
   ]))
 
   const page = await mountPage(ListPage, pagePath)
@@ -65,7 +68,7 @@ test('lists the tax rates with their type, percentage and exemption', async () =
   const rows = page.findAll('tbody tr').map(row => row.findAll('td').slice(0, 4).map(cell => cell.text()))
   expect(rows).toEqual([
     ['Service Tax 8%', 'Service Tax (02)', '8.00%', 'No'],
-    ['Exempt', 'Tax exemption (E)', '8.00%', 'Yes: Certificate 1'],
+    ['Exempt', 'Tax exemption (E)', '0.00%', 'Yes: Certificate 1'],
   ])
 })
 
@@ -175,47 +178,52 @@ test('shows each server error beside its own field and keeps the input', async (
   handlers.create.mockImplementation(failWith(422, {
     message: 'Invalid.',
     errors: {
-      percentage: ['The percentage field must be between 0 and 100.'],
+      name: ['The name field is required.'],
       exemption_reason: ['An exempt tax rate needs a reason.'],
     },
   }))
   const page = await mountPage(NewPage, `${pagePath}/new`)
   await field(page, 'Tax type').setValue('E')
-  await field(page, 'Percentage').setValue('101')
+  await field(page, 'Percentage').setValue('0')
   await field(page, 'Exempt from tax').setValue(true)
   await field(page, 'Reason for exemption').setValue('Certificate 1')
 
   await page.get('form').trigger('submit')
 
-  await vi.waitFor(() => expect(errorBeside(page, 'Percentage')).toContain('between 0 and 100'))
+  await vi.waitFor(() => expect(errorBeside(page, 'Name')).toBe('The name field is required.'))
   expect(errorBeside(page, 'Reason for exemption')).toBe('An exempt tax rate needs a reason.')
-  expect(errorBeside(page, 'Name')).toBeUndefined()
+  expect(errorBeside(page, 'Percentage')).toBeUndefined()
   expect(errorBeside(page, 'Tax type')).toBeUndefined()
-  expect(field(page, 'Percentage').element.value).toBe('101')
+  expect(field(page, 'Percentage').element.value).toBe('0')
   expect(navigate).not.toHaveBeenCalled()
 })
 
 test.each([
   {
     rule: 'tax type E needs the exempt flag',
-    type: 'E', isExempt: false, reason: undefined,
+    type: 'E', percentage: '0', isExempt: false, reason: undefined,
     wrongField: 'Exempt from tax', message: 'Tax type E (Tax exemption) must be marked as exempt.',
   },
   {
     rule: 'the exempt flag needs tax type E',
-    type: '02', isExempt: true, reason: 'Certificate 1',
+    type: '02', percentage: '0', isExempt: true, reason: 'Certificate 1',
     wrongField: 'Tax type', message: 'An exempt tax rate must use tax type E (Tax exemption).',
   },
   {
     rule: 'an exempt rate needs a reason',
-    type: 'E', isExempt: true, reason: '  ',
+    type: 'E', percentage: '0', isExempt: true, reason: '  ',
     wrongField: 'Reason for exemption', message: 'An exempt tax rate needs a reason.',
   },
-])('checks before sending that $rule', async ({ type, isExempt, reason, wrongField, message }) => {
+  {
+    rule: 'an exempt rate is 0%',
+    type: 'E', percentage: '8', isExempt: true, reason: 'Certificate 1',
+    wrongField: 'Percentage', message: 'An exempt tax rate must be 0%.',
+  },
+])('checks before sending that $rule', async ({ type, percentage, isExempt, reason, wrongField, message }) => {
   const page = await mountPage(NewPage, `${pagePath}/new`, { attachTo: document.body })
   await field(page, 'Name').setValue('Exempt buyer')
   await field(page, 'Tax type').setValue(type)
-  await field(page, 'Percentage').setValue('8')
+  await field(page, 'Percentage').setValue(percentage)
   await field(page, 'Exempt from tax').setValue(isExempt)
   if (reason !== undefined) {
     await field(page, 'Reason for exemption').setValue(reason)
@@ -227,7 +235,7 @@ test.each([
   expect(page.findAll('[aria-invalid="true"]')).toHaveLength(1)
   expect(page.get('[role="alert"]').text()).toBe('The tax rate was not saved. Check the marked fields.')
   await vi.waitFor(() => expect(document.activeElement).toBe(field(page, wrongField).element))
-  expect(field(page, 'Percentage').element.value).toBe('8')
+  expect(field(page, 'Percentage').element.value).toBe(percentage)
   expect(handlers.create).not.toHaveBeenCalled()
   page.unmount()
 })
