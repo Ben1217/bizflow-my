@@ -55,12 +55,14 @@ const handlers = {
   replace: vi.fn<(event: H3Event) => unknown>(),
   remove: vi.fn<(event: H3Event) => unknown>(),
   taxRates: vi.fn<(event: H3Event) => unknown>(),
+  movements: vi.fn<(event: H3Event) => unknown>(),
 }
 registerEndpoint(apiPath, { method: 'GET', handler: event => handlers.list(event) })
 registerEndpoint(apiPath, { method: 'POST', handler: event => handlers.create(event) })
 registerEndpoint(`${apiPath}/${productId}`, { method: 'GET', handler: event => handlers.show(event) })
 registerEndpoint(`${apiPath}/${productId}`, { method: 'PUT', handler: event => handlers.replace(event) })
 registerEndpoint(`${apiPath}/${productId}`, { method: 'DELETE', handler: event => handlers.remove(event) })
+registerEndpoint(`${apiPath}/${productId}/stock-movements`, { method: 'GET', handler: event => handlers.movements(event) })
 registerEndpoint(`/api${companyPath}/tax-rates`, { method: 'GET', handler: event => handlers.taxRates(event) })
 
 function listOf(data: unknown[], currentPage = 1, lastPage = 1) {
@@ -79,6 +81,7 @@ beforeEach(() => {
   navigate.mockReset()
   Object.values(handlers).forEach(handler => handler.mockReset().mockReturnValue({ data: product }))
   handlers.list.mockReturnValue(listOf([listed]))
+  handlers.movements.mockReturnValue({ ...listOf([]), stock_level: '0.0000' })
   // Two pages, because a company can have more tax rates than fit on one.
   handlers.taxRates.mockImplementation(event => Number(getQuery(event).page ?? 1) === 1
     ? listOf([{ id: 'rate-1', name: 'Not Applicable' }], 1, 2)
@@ -260,4 +263,71 @@ test('says a product was not found', async () => {
 
   expect(page.text()).toContain('Product not found.')
   expect(page.find('form').exists()).toBe(false)
+})
+
+const movement = {
+  id: 'movement-2',
+  reason: 'damage',
+  quantity: '-2.5000',
+  level_after: '7.5000',
+  note: 'Water leak',
+  user: 'Demo Owner',
+  created_at: '2026-12-25T16:30:00.000000Z',
+}
+
+test('shows the stock level and history on the product page', async () => {
+  handlers.movements.mockReturnValue({
+    ...listOf([
+      movement,
+      { ...movement, id: 'movement-1', reason: 'opening_balance', quantity: '10.0000', level_after: '10.0000', note: null, user: null },
+    ]),
+    stock_level: '7.5000',
+  })
+
+  const page = await mountPage(EditPage, `${pagePath}/${productId}`)
+
+  await vi.waitFor(() => expect(page.text()).toContain('Current level: 7.5 (unit code MTR)'))
+  const rows = page.findAll('tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
+  expect(rows).toEqual([
+    // Half past midnight on the 26th in Malaysia.
+    [expect.stringMatching(/26 Dec.* 2026.*12:30/), 'Damage', '-2.5', '7.5', 'Water leak', 'Demo Owner'],
+    [expect.any(String), 'Opening balance', '+10', '10', '–', '–'],
+  ])
+})
+
+test('says when a product that tracks stock has no history yet', async () => {
+  const page = await mountPage(EditPage, `${pagePath}/${productId}`)
+
+  await vi.waitFor(() => expect(page.text()).toContain('No stock changes yet.'))
+})
+
+test('leaves out the stock of a product that never tracked it', async () => {
+  handlers.show.mockReturnValue({ data: { ...product, track_stock: false, reorder_level: null } })
+
+  const page = await mountPage(EditPage, `${pagePath}/${productId}`)
+
+  await vi.waitFor(() => expect(handlers.movements).toHaveBeenCalled())
+  await flushPromises()
+  expect(page.text()).not.toContain('Stock history')
+})
+
+test('keeps showing the history after tracking is switched off', async () => {
+  handlers.show.mockReturnValue({ data: { ...product, track_stock: false, reorder_level: null } })
+  handlers.movements.mockReturnValue({ ...listOf([movement]), stock_level: '7.5000' })
+
+  const page = await mountPage(EditPage, `${pagePath}/${productId}`)
+
+  await vi.waitFor(() => expect(page.text()).toContain('Water leak'))
+})
+
+test('offers another try when the history could not be loaded, and the form still works', async () => {
+  handlers.movements.mockImplementation(failWith(500, { message: 'Server Error' }))
+  const page = await mountPage(EditPage, `${pagePath}/${productId}`)
+  await vi.waitFor(() => expect(page.text()).toContain('The stock history could not be loaded.'))
+  expect(field(page, 'SKU').element.value).toBe('CBL-001')
+
+  handlers.movements.mockReset().mockReturnValue({ ...listOf([movement]), stock_level: '7.5000' })
+  await page.findAll('button').find(button => button.text() === 'Try again')?.trigger('click')
+
+  await vi.waitFor(() => expect(page.text()).toContain('Water leak'))
 })

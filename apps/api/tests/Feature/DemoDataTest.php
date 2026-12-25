@@ -49,6 +49,8 @@ test('demo data stays out of other companies', function () {
 
 test('demo products also work when the default tax rates were deleted', function () {
     $this->seed(DatabaseSeeder::class);
+    DB::table('stock_movements')->delete();
+    DB::table('stock_levels')->delete();
     DB::table('products')->delete();
     DB::table('tax_rates')->delete();
     taxRateIn(demoCompany(), ['name' => 'Own rate']);
@@ -57,6 +59,33 @@ test('demo products also work when the default tax rates were deleted', function
 
     expect(DB::table('products')->count())->toBe(30)
         ->and(DB::table('tax_rates')->where('name', 'Own rate')->count())->toBe(1);
+});
+
+test('every demo product that tracks stock has an opening balance', function () {
+    $this->seed(DatabaseSeeder::class);
+
+    $tracked = DB::table('products')->where('track_stock', true)->pluck('id')->sort()->values()->all();
+    expect($tracked)->toHaveCount(22)
+        ->and(DB::table('stock_movements')->where('reason', 'opening_balance')->pluck('product_id')->sort()->values()->all())
+        ->toBe($tracked)
+        ->and(DB::table('stock_levels')->where('quantity', '>', 0)->count())->toBe(22);
+});
+
+test('seeding again keeps the stock, and only fills demo products without history', function () {
+    $this->seed(DatabaseSeeder::class);
+    $changed = DB::table('products')->where('sku', 'PEN-BLU')->value('id');
+    DB::table('stock_levels')->where('product_id', $changed)->update(['quantity' => '1']);
+    $emptied = DB::table('products')->where('sku', 'PEN-BLK')->value('id');
+    DB::table('stock_movements')->where('product_id', $emptied)->delete();
+    DB::table('stock_levels')->where('product_id', $emptied)->delete();
+    $own = productIn(demoCompany(), ['sku' => 'OWN-1', 'track_stock' => true]);
+
+    $this->seed(DatabaseSeeder::class);
+
+    expect(DB::table('stock_levels')->where('product_id', $changed)->value('quantity'))->toBe('1.0000')
+        ->and(DB::table('stock_levels')->where('product_id', $emptied)->exists())->toBeTrue()
+        ->and(DB::table('stock_levels')->where('product_id', $own->id)->exists())->toBeFalse()
+        ->and(DB::table('stock_movements')->count())->toBe(22);
 });
 
 test('every demo record could also be saved through its form', function (string $records) {

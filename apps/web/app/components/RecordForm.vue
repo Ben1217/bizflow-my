@@ -3,10 +3,11 @@
 const { isPending, requestError } = defineProps<{
   isPending: boolean
   requestError: string
-  cancelTo: string
+  // Without an address the Cancel button only tells the parent.
+  cancelTo?: string
 }>()
 
-const emit = defineEmits<{ submit: [] }>()
+const emit = defineEmits<{ submit: [], cancel: [] }>()
 
 const formElement = useTemplateRef('formElement')
 
@@ -40,11 +41,20 @@ watch(() => isPending, async (pending) => {
         {{ isPending ? 'Saving…' : 'Save' }}
       </button>
       <NuxtLink
+        v-if="cancelTo"
         :to="cancelTo"
         class="cancel"
       >
         Cancel
       </NuxtLink>
+      <button
+        v-else
+        type="button"
+        :disabled="isPending"
+        @click="emit('cancel')"
+      >
+        Cancel
+      </button>
     </div>
   </form>
 </template>

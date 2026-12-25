@@ -25,8 +25,8 @@ const fields = [
 }[]
 
 type FieldName = typeof fields[number]['name']
-type Profile = Record<FieldName, string | null>
-type FieldErrors = Partial<Record<FieldName, string[]>>
+type Profile = Record<FieldName, string | null> & { allow_negative_stock: boolean }
+type FieldErrors = Partial<Record<keyof Profile, string[]>>
 
 const HTTP_NOT_FOUND = 404
 const HTTP_UNPROCESSABLE = 422
@@ -45,7 +45,10 @@ const saveError = ref('')
 const formElement = useTemplateRef('formElement')
 
 function toForm(profile: Profile): Profile {
-  return Object.fromEntries(fields.map(({ name }) => [name, profile[name]])) as Profile
+  return {
+    ...Object.fromEntries(fields.map(({ name }) => [name, profile[name]])) as Record<FieldName, string | null>,
+    allow_negative_stock: profile.allow_negative_stock,
+  }
 }
 
 watch(data, (loaded) => {
@@ -155,6 +158,14 @@ useSeoMeta({ title: 'Company profile - InvoiceDesk' })
           class="hint"
         >{{ field.hint }}</span>
       </div>
+      <FormField
+        v-model="form.allow_negative_stock"
+        name="allow_negative_stock"
+        label="Allow negative stock"
+        type="checkbox"
+        hint="Lets you sell or write off more than the stock level shows"
+        :errors="fieldErrors.allow_negative_stock"
+      />
       <button
         type="submit"
         :disabled="isSaving"

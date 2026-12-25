@@ -2,7 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Actions\ChangeStock;
 use App\Auth\DevelopmentActor;
+use App\Enums\StockReason;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Product;
@@ -13,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Fictitious customers and products for the demo company that DatabaseSeeder creates.
- * It only fills an empty list, so running it again never changes or repeats records.
+ * It only fills an empty list and products without stock history, so running it again never changes or repeats records.
  */
 class DemoDataSeeder extends Seeder
 {
@@ -29,6 +31,9 @@ class DemoDataSeeder extends Seeder
         ['name' => 'Sample Engineering Sdn. Bhd.', 'email' => 'finance@sample-engineering.test', 'address_line_1' => '3 Persiaran Sampel', 'postcode' => '80000', 'city' => 'Johor Bahru', 'state' => 'Johor', 'country_code' => 'MYS'],
         ['name' => 'Example Design Studio', 'email' => 'studio@example-design.test', 'address_line_1' => '4 Jalan Misalan', 'postcode' => '93000', 'city' => 'Kuching', 'state' => 'Sarawak', 'country_code' => 'MYS'],
     ];
+
+    // Enough that no demo product starts at its reorder level.
+    private const OPENING_BALANCE_IN_REORDER_LEVELS = 3;
 
     // SKU, name, unit code, unit price, classification code, reorder level. Kept in stock, no tax.
     private const GOODS = [
@@ -68,14 +73,15 @@ class DemoDataSeeder extends Seeder
         ['SVC-BACKUP', 'Cloud backup, per month', 'MON', '35.0000', '022'],
     ];
 
-    public function run(CurrentCompany $currentCompany): void
+    public function run(CurrentCompany $currentCompany, ChangeStock $changeStock): void
     {
         $company = DevelopmentActor::resolve()?->companies()->first();
 
         if ($company instanceof Company) {
-            $currentCompany->runFor($company, fn () => DB::transaction(function (): void {
+            $currentCompany->runFor($company, fn () => DB::transaction(function () use ($changeStock): void {
                 $this->addCustomers();
                 $this->addProducts();
+                $this->addOpeningBalances($changeStock);
             }));
         }
     }
@@ -106,6 +112,23 @@ class DemoDataSeeder extends Seeder
         }
         foreach (self::SERVICES as [$sku, $name, $unit, $price, $classification]) {
             $this->addProduct($serviceTax, $sku, $name, $unit, $price, $classification);
+        }
+    }
+
+    private function addOpeningBalances(ChangeStock $changeStock): void
+    {
+        $products = Product::query()
+            ->whereIn('sku', array_column(self::GOODS, 0))
+            ->where('track_stock', true)
+            ->doesntHave('stockLevel')
+            ->get()
+            ->keyBy('sku');
+
+        foreach (self::GOODS as [$sku, , , , , $reorderLevel]) {
+            if ($products->has($sku)) {
+                $quantity = bcmul($reorderLevel, (string) self::OPENING_BALANCE_IN_REORDER_LEVELS, 4);
+                $changeStock->handle($products[$sku], StockReason::OpeningBalance, $quantity, note: null, user: null);
+            }
         }
     }
 

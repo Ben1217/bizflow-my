@@ -26,6 +26,7 @@ const company = {
   country_code: 'MYS',
   phone: '+60 3-1234 5678',
   email: 'accounts@example.test',
+  allow_negative_stock: false,
 }
 
 async function mountPage() {
@@ -61,7 +62,9 @@ beforeEach(() => {
 test('shows every profile field with its saved value', async () => {
   const page = await mountPage()
 
+  expect(field(page, 'Allow negative stock').element.checked).toBe(false)
   const values = Object.fromEntries(page.findAll('label')
+    .filter(label => label.text() !== 'Allow negative stock')
     .map(label => [label.text(), field(page, label.text()).element.value]))
   expect(values).toEqual({
     'Company name': 'Example Trading Sdn. Bhd.',
@@ -90,12 +93,13 @@ test('sends the whole profile and says it was saved', async () => {
   const page = await mountPage()
 
   await field(page, 'City').setValue('Ipoh')
+  await field(page, 'Allow negative stock').setValue(true)
   await page.get('form').trigger('submit')
 
   await vi.waitFor(() => expect(page.get('[role="status"]').text()).toBe('Profile saved.'))
   const { id, ...profile } = company
   expect(id).toBe(companyId)
-  expect(body).toEqual({ ...profile, city: 'Ipoh' })
+  expect(body).toEqual({ ...profile, city: 'Ipoh', allow_negative_stock: true })
 })
 
 test('disables the button while saving', async () => {

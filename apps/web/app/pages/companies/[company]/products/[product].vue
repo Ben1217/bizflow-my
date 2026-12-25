@@ -35,11 +35,17 @@ useSeoMeta({ title: 'Edit product - InvoiceDesk' })
     >
       Loading…
     </p>
-    <ProductForm
-      v-else
-      :id="id"
-      :initial="data.data"
-    />
+    <template v-else>
+      <ProductForm
+        :id="id"
+        :initial="data.data"
+      />
+      <StockHistory
+        :product-id="id"
+        :unit-code="data.data.unit_code"
+        :tracks-stock="data.data.track_stock"
+      />
+    </template>
   </section>
 </template>
 

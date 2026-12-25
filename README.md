@@ -21,7 +21,7 @@ installs all packages.
 
 - `make up` creates the two `.env` files and the app key when they are missing, installs the PHP packages and starts
   everything.
-- `make seed` creates the database tables and adds a fictitious company with 5 customers and 30 products.
+- `make seed` creates the database tables and adds a fictitious company with 5 customers and 30 products, 22 of them in stock.
   It only adds what is missing, so you can run it again without losing your changes.
 
 There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
@@ -53,6 +53,7 @@ GitHub runs the same checks on every push.
 - Tax rates, with the Malaysian SST rates as defaults
 - Customers, with search and encrypted ID numbers
 - Products, with exact prices, LHDN classification codes and a default tax rate
+- Stock levels, changed only by movements that are kept as a history
 - Each company sees only its own data
 
-Not built yet: invoices, PDF files, stock quantities, payments, sending to LHDN, a dashboard, and login.
+Not built yet: invoices, PDF files, payments, sending to LHDN, a dashboard, and login.
