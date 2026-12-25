@@ -72,6 +72,7 @@ test('links to the pages of the current company', async () => {
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/profile')
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/tax-rates')
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/customers')
+  expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/products')
 })
 
 test('hides the profile link when nobody is signed in', async () => {

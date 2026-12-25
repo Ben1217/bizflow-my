@@ -8,6 +8,7 @@ const { name, errors, hint, type = 'text' } = defineProps<{
   hint?: string
   required?: boolean
   maxlength?: number
+  inputmode?: 'decimal'
   min?: number
   max?: number
   step?: number
@@ -71,6 +72,7 @@ const describedBy = computed(() => {
       :type="type"
       :required="required"
       :maxlength="maxlength"
+      :inputmode="inputmode"
       :min="min"
       :max="max"
       :step="step"

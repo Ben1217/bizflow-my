@@ -32,6 +32,11 @@ th {
   overflow-wrap: normal;
 }
 
+/* A number split over two lines is easily misread. */
+.amount {
+  white-space: nowrap;
+}
+
 .actions {
   display: flex;
   gap: 1rem;
