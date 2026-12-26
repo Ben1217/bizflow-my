@@ -91,7 +91,7 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - Company profile
 - Tax rates, with the Malaysian SST rates as defaults
 - Customers, with search and encrypted ID numbers
-- Products, with exact prices, LHDN classification codes and a default tax rate
+- Products, with exact prices, LHDN classification and unit codes, and a default tax rate
 - Stock levels, changed only by movements that are kept as a history
 - Draft invoices, with an editor that works by keyboard and totals from the server
 - Autosave, which never overwrites a draft that was changed in another tab

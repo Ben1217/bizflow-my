@@ -97,6 +97,15 @@ function showIssueConflict(message: string) {
   isConflictShown.value = true
 }
 
+// Not before, because the list is long and a product already brings its unit.
+const needsUnitCodes = ref(false)
+
+function onLineFocus(event: FocusEvent) {
+  if ((event.target as HTMLElement).matches('[list]')) {
+    needsUnitCodes.value = true
+  }
+}
+
 async function focusField(line: EditedLine | undefined, field: string) {
   await nextTick()
   const element = line ? document.getElementById(lineFieldId(line.key, field)) : addButton.value
@@ -142,8 +151,8 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
     event.preventDefault()
     removeLine(index)
   }
-  // In a select and in the product picker, the arrows choose an option.
-  else if (['ArrowUp', 'ArrowDown'].includes(event.key) && target.matches('input:not([role="combobox"])')) {
+  // In a select, in the product picker and in a field with suggestions, the arrows choose an option.
+  else if (['ArrowUp', 'ArrowDown'].includes(event.key) && target.matches('input:not([role="combobox"], [list])')) {
     event.preventDefault()
     const neighbour = lines.value[index + (event.key === 'ArrowUp' ? -1 : 1)]
     if (neighbour) {
@@ -191,7 +200,10 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
       Enter goes to the next line and adds one after the last. The up and down arrows move between lines.
       Alt+Delete removes a line. Prices and discounts are in RM.
     </p>
-    <div class="lines">
+    <div
+      class="lines"
+      @focusin="onLineFocus"
+    >
       <InvoiceLineEditor
         v-for="(line, index) in lines"
         :key="line.key"
@@ -205,6 +217,10 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
         @keydown="onLineKeydown($event, index)"
       />
     </div>
+    <LazyUnitCodeList
+      v-if="needsUnitCodes"
+      id="unit-codes"
+    />
     <p
       v-if="fieldErrors.lines"
       class="error"

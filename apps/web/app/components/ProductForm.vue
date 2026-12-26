@@ -35,6 +35,9 @@ const form = reactive<ProductFields>({
   reorder_level: initial?.reorder_level ?? null,
 })
 
+// Not before, because the list is long and most visits do not need it.
+const needsUnitCodes = ref(false)
+
 async function save() {
   const url = `${paths.api}/products`
   // The reorder level is hidden when stock is not tracked, so its old value is not sent either.
@@ -101,9 +104,14 @@ async function save() {
       name="unit_code"
       label="Unit code"
       required
-      :maxlength="3"
-      hint="From LHDN's list of unit types, for example C62 (one), KGM (kilogram) or HUR (hour)"
+      list="unit-codes"
+      hint="From LHDN's list. Type a code or a name, for example C62 (one), KGM (kilogram) or HUR (hour)"
       :errors="fieldErrors.unit_code"
+      @focusin="needsUnitCodes = true"
+    />
+    <LazyUnitCodeList
+      v-if="needsUnitCodes"
+      id="unit-codes"
     />
     <FormField
       v-model="form.unit_price"

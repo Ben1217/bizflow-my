@@ -9,6 +9,8 @@ const { name, errors, hint, type = 'text' } = defineProps<{
   required?: boolean
   maxlength?: number
   inputmode?: 'decimal'
+  // The ID of a datalist with suggestions.
+  list?: string
   // A date is text, as YYYY-MM-DD.
   min?: number | string
   max?: number
@@ -84,6 +86,7 @@ const describedBy = computed(() => {
       :required="required"
       :maxlength="maxlength"
       :inputmode="inputmode"
+      :list="list"
       :min="min"
       :max="max"
       :step="step"
