@@ -5,6 +5,8 @@ use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\InvoicePdfController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockMovementController;
@@ -28,6 +30,9 @@ Route::middleware('auth')->group(function () {
         Route::apiResource('invoices', InvoiceController::class);
         Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate']);
         Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue']);
+        Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
+        Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);
+        Route::post('invoices/{invoice}/payments/{payment}/void', [PaymentController::class, 'void']);
         Route::get('stock', [StockController::class, 'index']);
     });
 });

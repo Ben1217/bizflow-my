@@ -15,7 +15,9 @@ const { data: taxRates, error: taxRatesError, refresh: reloadTaxRates } = useAll
 
 // Issued in the editor just now, or found to be issued by someone else.
 const justIssued = shallowRef<Invoice>()
-const issued = computed(() => justIssued.value ?? (data.value?.data.status === 'draft' ? undefined : data.value?.data))
+// After a payment, with the new balance.
+const updated = shallowRef<Invoice>()
+const issued = computed(() => updated.value ?? justIssued.value ?? (data.value?.data.status === 'draft' ? undefined : data.value?.data))
 watch(issued, invoice => invoice && emit('issued', invoice.number), { immediate: true })
 
 function retry() {
@@ -33,6 +35,7 @@ function retry() {
     v-if="issued"
     :invoice="issued"
     :takes-focus="justIssued !== undefined"
+    @updated="invoice => updated = invoice"
   />
   <p v-else-if="error?.status === HTTP_NOT_FOUND">
     Invoice not found.

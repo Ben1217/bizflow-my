@@ -6,6 +6,9 @@ const { invoice, takesFocus } = defineProps<{
   // When it replaces the editor, whose focused button is gone.
   takesFocus: boolean
 }>()
+const emit = defineEmits<{ updated: [invoice: Invoice] }>()
+
+const pdfUrl = `${useCompanyPaths().api}/invoices/${encodeURIComponent(invoice.id)}/pdf`
 
 const { requestError, isPending, duplicate } = useDuplicateInvoice()
 const container = useTemplateRef('container')
@@ -37,13 +40,20 @@ onMounted(() => {
     >
       {{ requestError }}
     </p>
-    <button
-      type="button"
-      :disabled="isPending"
-      @click="duplicate(invoice.id)"
-    >
-      Duplicate
-    </button>
+    <div class="actions">
+      <!-- Not a NuxtLink, because the server answers with a file and not with a page. -->
+      <a
+        :href="pdfUrl"
+        class="link"
+      >Download PDF</a>
+      <button
+        type="button"
+        :disabled="isPending"
+        @click="duplicate(invoice.id)"
+      >
+        Duplicate
+      </button>
+    </div>
     <dl class="details">
       <div
         v-for="{ label, value } in details"
@@ -218,6 +228,12 @@ onMounted(() => {
         :shows-rounding="invoice.round_to_five_sen"
       />
     </section>
+
+    <InvoicePayments
+      v-if="invoice.payments"
+      :invoice="invoice"
+      @updated="changed => emit('updated', changed)"
+    />
 
     <section v-if="invoice.notes">
       <h2>Notes</h2>

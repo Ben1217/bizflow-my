@@ -1,8 +1,11 @@
 <?php
 
+use App\Actions\IssueInvoice;
 use App\Enums\CompanyRole;
+use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\TaxRate;
@@ -130,6 +133,54 @@ function productIn(Company $company, array $attributes = []): Product
 function draftIn(Company $company, array $attributes = []): SalesDocument
 {
     return currentCompany()->runFor($company, fn (): SalesDocument => SalesDocument::factory()->create($attributes));
+}
+
+/**
+ * Issued through the real action, with one line that has no tax and no product. The company needs COMPANY_DETAILS.
+ *
+ * @param  array<string, mixed>  $changes  to the input of the draft
+ */
+function issuedIn(Company $company, string $price = '100', array $changes = []): SalesDocument
+{
+    $customer = customerIn($company, CUSTOMER_DETAILS);
+    $rate = taxRateIn($company, ['name' => 'No tax', 'tax_type_code' => '06', 'percentage' => '0.00']);
+    $user = User::factory()->create();
+
+    return currentCompany()->runFor($company, function () use ($customer, $rate, $user, $price, $changes): SalesDocument {
+        $draft = app(DraftInvoices::class)->create([
+            'customer_id' => $customer->id, 'due_date' => null, 'payment_terms' => null, 'notes' => null,
+            'round_to_five_sen' => false,
+            'lines' => [[
+                'product_id' => null, 'description' => 'Consulting', 'classification_code' => '022', 'unit_code' => 'HUR',
+                'quantity' => '1', 'unit_price' => $price, 'discount' => '0', 'tax_rate_id' => $rate->id,
+            ]],
+            ...$changes,
+        ], $user);
+
+        return app(IssueInvoice::class)->handle($draft, $draft->version, "issue-{$draft->id}", $user);
+    });
+}
+
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function paymentOf(SalesDocument $invoice, array $attributes = []): Payment
+{
+    return currentCompany()->runFor(
+        Company::query()->findOrFail($invoice->company_id),
+        fn (): Payment => Payment::factory()->create(['sales_document_id' => $invoice->id, ...$attributes]),
+    );
+}
+
+/**
+ * How many of the simultaneous requests got each status.
+ *
+ * @param  list<array{status: int}>  $answers
+ * @return array<int, int>
+ */
+function statuses(array $answers): array
+{
+    return collect($answers)->countBy('status')->sortKeys()->all();
 }
 
 /**

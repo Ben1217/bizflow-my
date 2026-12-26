@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 
 for run in 1 2 3 4 5 6 7 8 9 10; do
     echo "Run $run of 10"
-    ./vendor/bin/pest tests/Feature/IssueConcurrencyTest.php
+    ./vendor/bin/pest tests/Feature/IssueConcurrencyTest.php tests/Feature/PaymentConcurrencyTest.php
 done

@@ -37,6 +37,7 @@ class InvoiceController extends Controller
         return InvoiceListResource::collection(
             SalesDocument::query()
                 ->with('customer')
+                ->withAmountPaid()
                 ->when($request->filled('status'), fn (Builder $query) => $query->where('status', $request->input('status')))
                 ->matching($request->string('search')->value())
                 ->orderByDesc('id')
@@ -88,7 +89,7 @@ class InvoiceController extends Controller
         $user = $request->user();
 
         return new InvoiceResource(
-            $issueInvoice->handle($invoice, $request->integer('version'), $request->issueKey(), $user),
+            $issueInvoice->handle($invoice, $request->integer('version'), $request->idempotencyKey(), $user),
         );
     }
 

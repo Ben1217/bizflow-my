@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\HasIdempotencyKey;
 use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -11,7 +12,7 @@ use Illuminate\Foundation\Http\FormRequest;
 #[FailOnUnknownFields]
 class IssueInvoiceRequest extends FormRequest
 {
-    private const KEY = 'idempotency_key';
+    use HasIdempotencyKey;
 
     /**
      * @return array<string, list<string>>
@@ -19,32 +20,8 @@ class IssueInvoiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // The length matches the sales_documents table.
-            self::KEY => ['required', 'string', 'max:100'],
+            self::KEY => self::KEY_RULES,
             'version' => ['required', 'integer', 'min:1'],
         ];
-    }
-
-    /**
-     * Only the header counts, also when the body has a field with this name.
-     *
-     * @return array<string, mixed>
-     */
-    public function validationData(): array
-    {
-        return [...parent::validationData(), self::KEY => $this->header('Idempotency-Key')];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function attributes(): array
-    {
-        return [self::KEY => 'Idempotency-Key header'];
-    }
-
-    public function issueKey(): string
-    {
-        return $this->validated(self::KEY);
     }
 }

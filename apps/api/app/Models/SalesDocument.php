@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Invoicing\DraftConflictException;
+use App\Invoicing\InvoiceBalance;
 use App\Invoicing\TaxSubtotal;
 use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CompanyBuilder;
@@ -35,6 +36,7 @@ use LogicException;
  * @property numeric-string $total_payable
  * @property array<string, mixed>|null $company_snapshot
  * @property array<string, mixed>|null $customer_snapshot
+ * @property numeric-string|null $amount_paid only when it is loaded with withAmountPaid()
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
 #[Hidden(['customer_snapshot'])]
@@ -44,7 +46,9 @@ class SalesDocument extends Model
     use BelongsToCompany, HasFactory, HasUlids;
 
     // What InvoiceResource shows beside the document itself.
-    public const SHOWN_RELATIONS = ['customer', 'lines.product'];
+    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments'];
+
+    private const NOTHING_PAID = '0.00';
 
     // What may still change once it is issued.
     private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at'];
@@ -128,6 +132,42 @@ class SalesDocument extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(SalesDocumentLine::class)->orderBy('position');
+    }
+
+    /**
+     * In the order they were recorded, the voided ones too.
+     *
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class)->orderBy('id');
+    }
+
+    /**
+     * Uses the sum of withAmountPaid() when the query added it, or else the payments themselves.
+     */
+    public function balance(): InvoiceBalance
+    {
+        $paid = array_key_exists('amount_paid', $this->attributes)
+            ? new Number($this->amount_paid ?? self::NOTHING_PAID)
+            : $this->payments->whereNull('voided_at')->reduce(
+                fn (Number $sum, Payment $payment): Number => $sum->add($payment->amount),
+                new Number(self::NOTHING_PAID),
+            );
+
+        return new InvoiceBalance(new Number($this->total_payable), $paid);
+    }
+
+    /**
+     * Lets the database add up the payments, for lists that do not show the payments themselves.
+     *
+     * @param  CompanyBuilder<self>  $query
+     */
+    #[Scope]
+    protected function withAmountPaid(CompanyBuilder $query): void
+    {
+        $query->withSum(['payments as amount_paid' => fn (Builder $payments) => $payments->whereNull('voided_at')], 'amount');
     }
 
     /**

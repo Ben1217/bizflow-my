@@ -24,6 +24,16 @@ installs all packages.
 - `make seed` creates the database tables and adds a fictitious company with 5 customers and 30 products, 22 of them in stock.
   It only adds what is missing, so you can run it again without losing your changes.
 
+Sample invoices are separate, so `make seed` never adds them. This adds 2 drafts and 4 issued invoices, which are unpaid,
+partially paid and paid:
+
+```sh
+docker compose exec app php artisan db:seed --class=DemoInvoiceSeeder
+```
+
+They go into a company of their own, "Sample Company (demo data only)", with invented details such as the TIN `DEMO0000000`.
+No other company is changed, and running it again adds nothing. Issued invoices can never be deleted, so the samples stay.
+
 There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
 
 | Address | What it is |
@@ -51,7 +61,30 @@ docker compose exec web-dev npm run typecheck
 docker compose exec app sh tests/repeat-concurrency-tests.sh
 ```
 
+To run only the tests for the PDF or for payments:
+
+```sh
+docker compose exec app ./vendor/bin/pest tests/Feature/InvoicePdfTest.php
+docker compose exec app ./vendor/bin/pest tests/Feature/PaymentTest.php tests/Feature/PaymentConcurrencyTest.php
+docker compose exec web-dev npx vitest run tests/invoice-payments.test.ts
+```
+
 GitHub runs the same checks on every push, with a real MySQL database, and repeats the concurrency tests ten times too.
+
+## Try the PDF and payments
+
+Add the sample invoices as described under "Start it". The command prints the path of their list, such as
+`/companies/…/invoices`. Open it on <http://localhost:8080> and choose the Queued tab. The menu always leads to your first
+company, because switching companies is not built yet.
+
+1. Open the invoice with 48 lines and choose Download PDF. The table headings repeat on every page, and the totals and page
+   numbers are at the end. The space at the top right stays empty until the QR code of LHDN is added.
+2. Change the company profile and download it again. The PDF still shows the details from when the invoice was issued.
+3. Open an unpaid invoice and choose Record payment. Enter less than the balance, and the status becomes Partially paid.
+4. Try to pay more than the balance. It is refused, and the form keeps what you typed.
+5. Pay the rest, and the status becomes Paid. Then void one payment, and the balance and the status go back.
+
+A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from the project folder.
 
 ## What works so far
 
@@ -64,7 +97,10 @@ GitHub runs the same checks on every push, with a real MySQL database, and repea
 - Autosave, which never overwrites a draft that was changed in another tab
 - Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all
 - A page for each issued invoice, with the seller and buyer as they were when it was issued, its lines, taxes and totals
-- An invoice list with status tabs, search and a button that duplicates an invoice
+- A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs
+- Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
+- An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: PDF files, payments, sending to LHDN, a dashboard, and login.
+Not built yet: sending to LHDN with the QR code, checking a TIN, cancelling an invoice, credit and debit notes, a dashboard,
+a screen for the audit log, and login with roles.

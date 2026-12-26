@@ -1,0 +1,276 @@
+<?php
+
+use App\Auth\DevelopmentActor;
+use App\Enums\CompanyRole;
+use App\Models\Company;
+use App\Models\User;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Smalot\PdfParser\Page;
+use Smalot\PdfParser\Parser;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo('2026-12-26 18:00:00');
+    config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
+    $this->company = Company::factory()->create([...COMPANY_DETAILS, 'sst_number' => 'W10-1808-32000001', 'email' => 'jualan@contoh.test']);
+    $this->otherCompany = Company::factory()->create(COMPANY_DETAILS);
+    $user = User::factory()->create(['email' => DevelopmentActor::EMAIL]);
+    $user->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
+    $this->rate = taxRateIn($this->company, ['name' => 'Service Tax 8%', 'percentage' => '8.00']);
+    $this->url = "/api/companies/{$this->company->id}/invoices";
+
+    $this->line = fn (array $changes = []): array => [
+        'product_id' => null, 'description' => 'Network cable', 'classification_code' => '022', 'unit_code' => 'MTR',
+        'quantity' => '3', 'unit_price' => '19.9', 'discount' => '0', 'tax_rate_id' => $this->rate->id, ...$changes,
+    ];
+    $this->issued = fn (array $changes = []): string => issuedIn($this->company, changes: ['lines' => [($this->line)()], ...$changes])->id;
+    $this->download = fn (string $id): TestResponse => $this->get("{$this->url}/{$id}/pdf");
+});
+
+/**
+ * The text of each page. Without spaces, because a PDF has no spaces where a long text continues on the next line.
+ *
+ * @return list<string>
+ */
+function pdfPages(TestResponse $response): array
+{
+    $pages = (new Parser)->parseContent((string) $response->assertOk()->getContent())->getPages();
+
+    return array_map(fn (Page $page): string => withoutSpaces($page->getText()), array_values($pages));
+}
+
+function withoutSpaces(string $text): string
+{
+    return (string) preg_replace('/\s+/u', '', $text);
+}
+
+/**
+ * Starts without any font files, as on a new server. The real ones stay as they are.
+ *
+ * @return string the folder that the PDF keeps its fonts in, which does not exist yet
+ */
+function withoutFontCache(): string
+{
+    $storage = sys_get_temp_dir().'/invoice-pdf-'.Str::random();
+    File::makeDirectory("{$storage}/framework/cache", recursive: true);
+    app()->useStoragePath($storage);
+    test()->temporaryStorage = $storage;
+
+    return "{$storage}/framework/cache/pdf-fonts";
+}
+
+afterEach(function () {
+    if (isset($this->temporaryStorage)) {
+        File::deleteDirectory($this->temporaryStorage);
+    }
+});
+
+test('downloads the PDF of an issued invoice', function () {
+    $response = ($this->download)(($this->issued)())->assertOk()
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', 'attachment; filename=INV-000001.pdf')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    expect($response->getContent())->toStartWith('%PDF-')
+        ->and($response->headers->get('Cache-Control'))->toContain('no-store')->toContain('private');
+});
+
+test('shows everything that belongs on the invoice', function () {
+    $exempt = taxRateIn($this->company, [
+        'name' => 'Export', 'tax_type_code' => 'E', 'percentage' => '0.00', 'is_exempt' => true, 'exemption_reason' => 'Goods for export',
+    ]);
+    $id = ($this->issued)([
+        'due_date' => '2027-01-31', 'payment_terms' => '30 days', 'notes' => "Thank you\nSee you again", 'round_to_five_sen' => true,
+        'lines' => [
+            ($this->line)(['discount' => '9.70']),
+            ($this->line)(['description' => 'Export goods', 'unit_code' => 'KGM', 'quantity' => '2.5', 'unit_price' => '1000.1234', 'tax_rate_id' => $exempt->id]),
+        ],
+    ]);
+
+    $pages = pdfPages(($this->download)($id));
+
+    expect($pages)->toHaveCount(1);
+    foreach ([
+        'INV-000001', '27 Dec 2026', '31 Jan 2027', '30 days', 'Page 1 of 1',
+        // Seller and buyer
+        'Syarikat Contoh Sdn. Bhd.', 'C2584563222', '202001234567', 'W10-1808-32000001', 'Lot 66', '50480 Kuala Lumpur', 'jualan@contoh.test',
+        'Kedai Maju', 'C2584563200', '12 Jalan Besar', '+60123456789',
+        // Lines
+        'Network cable', '3 MTR', '19.90', '9.70', '50.00', 'Service Tax 8%', '4.00', '54.00',
+        'Export goods', '2.5 KGM', '1,000.1234', '2,500.31', 'Goods for export',
+        // Totals, with 2,554.31 rounded to five sen
+        'Service Tax', 'Tax exemption', '2,550.31', '2,554.31', '-0.01', 'RM 2,554.30',
+        'Thank you', 'See you again',
+    ] as $text) {
+        expect($pages[0])->toContain(withoutSpaces($text));
+    }
+    // The ID number of the buyer stays private, and payments are not a part of the invoice.
+    expect($pages[0])->not->toContain('201901234567')->not->toContain('Paid')->not->toContain('null');
+});
+
+test('leaves out what the invoice does not have', function () {
+    $page = pdfPages(($this->download)(($this->issued)()))[0];
+
+    expect($page)->not->toContain('Duedate')->not->toContain('Paymentterms')->not->toContain('Notes')->not->toContain('Rounding');
+});
+
+test('stays the same when the company, customer, product, tax rate or payments change later', function () {
+    $product = productIn($this->company, ['sku' => 'CBL-001', 'name' => 'Cable']);
+    $id = ($this->issued)(['lines' => [($this->line)(['product_id' => $product->id])]]);
+    $before = pdfPages(($this->download)($id));
+
+    currentCompany()->runFor($this->company, function () use ($product, $id): void {
+        $this->company->update(['name' => 'New company', 'tin' => 'C1', 'address_line_1' => 'Moved']);
+        $this->company->newQuery()->getConnection()->table('customers')->update(['name' => 'New customer', 'tin' => 'C2']);
+        $product->update(['sku' => 'NEW', 'name' => 'New product', 'unit_price' => '1']);
+        $this->rate->update(['name' => 'New rate', 'percentage' => '10.00']);
+        $this->postJson("{$this->url}/{$id}/payments", [
+            'amount' => '1', 'paid_on' => '2026-12-27', 'method' => '01', 'reference' => null,
+        ], ['Idempotency-Key' => 'a'])->assertOk();
+    });
+
+    expect(pdfPages(($this->download)($id)))->toBe($before);
+});
+
+test('long descriptions wrap and stay complete', function (string $description) {
+    $id = ($this->issued)(['lines' => array_fill(0, 3, ($this->line)(['description' => $description]))]);
+
+    $text = implode('', pdfPages(($this->download)($id)));
+
+    expect(mb_substr_count($text, withoutSpaces($description)))->toBe(3);
+})->with([
+    'words' => [fn (): string => mb_substr(str_repeat('Supply and installation of network cabling ', 8), 0, 299).'.'],
+    'one long word' => [fn (): string => str_repeat('Abcdefghij', 30)],
+    // The font for Chinese needs a space of its own, or this cannot be printed.
+    'Chinese between words' => [fn (): string => str_repeat('陈 word ', 40)],
+    'Chinese' => [fn (): string => str_repeat('陈记贸易有限公司發貨單', 27)],
+]);
+
+test('the longest possible invoice fits in the memory', function () {
+    // Every change between the two fonts takes memory, so this is the worst that can be saved.
+    $mixed = str_repeat('陈a', 150);
+
+    $pages = pdfPages(($this->download)(($this->issued)(['lines' => array_fill(0, 100, ($this->line)(['description' => $mixed]))])));
+
+    expect(mb_substr_count(implode('', $pages), $mixed))->toBe(100);
+});
+
+test('Chinese names are printed', function () {
+    $this->company->update(['name' => '陈记贸易有限公司 Sdn. Bhd.']);
+
+    expect(pdfPages(($this->download)(($this->issued)()))[0])->toContain('陈记贸易有限公司Sdn.Bhd.');
+});
+
+test('the first PDF works when another request creates the font folder at the same moment', function () {
+    $id = ($this->issued)(['notes' => '谢谢']);
+    $fonts = withoutFontCache();
+    File::swap(new class($fonts) extends Filesystem
+    {
+        public function __construct(private readonly string $fonts) {}
+
+        // Answers that the folder is missing, and then the other request creates it.
+        public function isDirectory($directory): bool
+        {
+            $exists = parent::isDirectory($directory);
+            if (! $exists && $directory === $this->fonts) {
+                mkdir($directory);
+            }
+
+            return $exists;
+        }
+    });
+
+    expect(pdfPages(($this->download)($id))[0])->toContain('谢谢');
+});
+
+test('waits while another request adds the font', function () {
+    $id = ($this->issued)(['notes' => '谢谢']);
+    $fonts = withoutFontCache();
+    File::makeDirectory($fonts);
+    // Has to be another process. It keeps the lock for three seconds, or until it sees that nobody waits for it.
+    $other = Process::start([PHP_BINARY, '-r', <<<'PHP'
+        $lock = fopen("{$argv[1]}/lock", 'c');
+        flock($lock, LOCK_EX);
+        echo 'locked,';
+        $end = microtime(true) + 3;
+        do {
+            usleep(10_000);
+            $isIgnored = glob("{$argv[1]}/noto*") !== [];
+        } while (! $isIgnored && microtime(true) < $end);
+        echo $isIgnored ? 'ignored' : 'respected';
+        PHP, $fonts]);
+    $other->waitUntil(fn (string $type, string $output): bool => str_contains($output, 'locked'));
+
+    $pages = pdfPages(($this->download)($id));
+
+    expect($other->wait()->output())->toBe('locked,respected')
+        ->and($pages[0])->toContain('谢谢');
+});
+
+test('a long invoice repeats the headings, shows every line once, and ends with the totals', function () {
+    $lines = array_map(fn (int $number): array => ($this->line)(['description' => sprintf('Item-%03d-end', $number)]), range(1, 100));
+
+    $pages = pdfPages(($this->download)(($this->issued)(['lines' => $lines])));
+
+    $count = count($pages);
+    expect($count)->toBeGreaterThan(2);
+    foreach ($pages as $index => $page) {
+        expect($page)->toContain('Page'.($index + 1)."of{$count}")->toContain('INV-000001')
+            // A heading with no line below it would be useless, and so would lines without one.
+            ->and(str_contains($page, 'Beforetax(RM)Tax(RM)'))->toBe(str_contains($page, 'Item-'));
+    }
+    preg_match_all('/Item-(\d{3})-end/', implode('', $pages), $found);
+    expect($found[1])->toBe(array_map(fn (int $number): string => sprintf('%03d', $number), range(1, 100)))
+        ->and(Str::substrCount(implode('', $pages), 'Totalpayable'))->toBe(1)
+        ->and($pages[$count - 1])->toContain('Totalpayable')->toContain('RM6,448.00');
+});
+
+test('the totals are never split over two pages', function (int $count) {
+    $lines = array_fill(0, $count, ($this->line)());
+
+    $pages = pdfPages(($this->download)(($this->issued)(['lines' => $lines, 'round_to_five_sen' => true])));
+
+    $withTotals = array_filter($pages, fn (string $page): bool => str_contains($page, 'Totalpayable'));
+    expect($withTotals)->toHaveCount(1)
+        ->and(reset($withTotals))->toContain('Taxbytype')->toContain('Totalexcludingtax')->toContain('Rounding');
+    // Some of these lengths end just where the totals no longer fit.
+})->with(range(14, 26, 2));
+
+test('the largest amounts and a full page of notes are printed completely', function () {
+    $notes = implode("\n", array_map(fn (int $number): string => "Note {$number}.", range(1, 180)));
+    $id = ($this->issued)([
+        'notes' => $notes,
+        'lines' => [($this->line)(['quantity' => '99999999999.9999', 'unit_price' => '90', 'tax_rate_id' => $this->rate->id])],
+    ]);
+
+    $text = implode('', pdfPages(($this->download)($id)));
+
+    expect($text)->toContain('99,999,999,999.9999')->toContain('8,999,999,999,999.99')->toContain('RM9,719,999,999,999.99')
+        ->toContain('Note1.')->toContain('Note180.');
+});
+
+test('text of the user is printed and never read as HTML', function () {
+    $evil = '<script type="text/php">echo 1;</script><b>bold</b> <img src="http://example.test/x.png"> &amp; {{ 7*7 }}';
+    $id = ($this->issued)(['notes' => $evil, 'payment_terms' => $evil, 'lines' => [($this->line)(['description' => $evil])]]);
+
+    expect(mb_substr_count(implode('', pdfPages(($this->download)($id))), withoutSpaces($evil)))->toBe(3);
+});
+
+test('a draft has no PDF', function () {
+    ($this->download)(draftIn($this->company)->id)
+        ->assertConflict()
+        ->assertJson(['message' => 'A draft has no PDF. Issue the invoice first.']);
+});
+
+test('T-24: the PDF of another company cannot be downloaded', function () {
+    $foreign = issuedIn($this->otherCompany)->id;
+
+    ($this->download)($foreign)->assertNotFound();
+    $this->get("/api/companies/{$this->otherCompany->id}/invoices/{$foreign}/pdf")->assertNotFound();
+});

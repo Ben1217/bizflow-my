@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\DocumentStatus;
 use App\Invoicing\TaxSubtotal;
 use App\Models\SalesDocument;
 use Illuminate\Http\Request;
@@ -49,8 +50,25 @@ class InvoiceResource extends JsonResource
             'total_including_tax' => $this->total_including_tax,
             'rounding' => $this->rounding,
             'total_payable' => $this->total_payable,
+            // Only an issued invoice can be paid.
+            ...($this->status === DocumentStatus::Draft ? [] : $this->paymentDetails()),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function paymentDetails(): array
+    {
+        $balance = $this->balance();
+
+        return [
+            'payment_status' => $balance->status(),
+            'amount_paid' => (string) $balance->amountPaid,
+            'balance' => (string) $balance->balance,
+            'payments' => PaymentResource::collection($this->payments),
         ];
     }
 

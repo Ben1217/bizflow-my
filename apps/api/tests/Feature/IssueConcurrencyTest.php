@@ -77,11 +77,6 @@ beforeEach(function () {
     };
 });
 
-function statuses(array $answers): array
-{
-    return collect($answers)->countBy('status')->sortKeys()->all();
-}
-
 function jobsOf(array $answers): array
 {
     return array_merge(...array_column($answers, 'jobs'));

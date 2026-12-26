@@ -16,6 +16,7 @@ const draft = {
 }
 const issued = {
   ...draft, id: 'issued-1', number: 'INV-000001', status: 'queued', customer_name: 'Kedai Baru', issue_date: '2026-12-26', due_date: null,
+  payment_status: 'partial',
 }
 const nameless = { ...draft, id: 'draft-2', customer_name: null }
 
@@ -50,11 +51,11 @@ beforeEach(() => {
 test('lists invoices, and shows what is still missing on a draft', async () => {
   const page = await mountPage()
 
-  const rows = page.findAll('tbody tr').map(row => row.findAll('td').slice(0, 7).map(cell => cell.text()))
+  const rows = page.findAll('tbody tr').map(row => row.findAll('td').slice(0, 8).map(cell => cell.text()))
   expect(rows).toEqual([
-    ['–', 'Kedai Maju', 'Draft', '–', '31 Jan 2027', '1,234.50', formatDateTime(draft.updated_at)],
-    ['INV-000001', 'Kedai Baru', 'Queued', '26 Dec 2026', '–', '1,234.50', formatDateTime(draft.updated_at)],
-    ['–', '–', 'Draft', '–', '31 Jan 2027', '1,234.50', formatDateTime(draft.updated_at)],
+    ['–', 'Kedai Maju', 'Draft', '–', '31 Jan 2027', '1,234.50', '–', formatDateTime(draft.updated_at)],
+    ['INV-000001', 'Kedai Baru', 'Queued', '26 Dec 2026', '–', '1,234.50', 'Partially paid', formatDateTime(draft.updated_at)],
+    ['–', '–', 'Draft', '–', '31 Jan 2027', '1,234.50', '–', formatDateTime(draft.updated_at)],
   ])
   const links = page.findAll('tbody a').map(link => [link.attributes('aria-label'), link.attributes('href')])
   expect(links).toEqual([
