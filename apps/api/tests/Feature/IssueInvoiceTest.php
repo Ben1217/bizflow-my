@@ -226,6 +226,30 @@ test('a draft saved before unit codes were checked needs one that LHDN knows', f
     ($this->assertNothingIssued)($id);
 });
 
+test('refuses details that LHDN would reject, because an issued invoice cannot be corrected', function (string $party, array $details, string $field, string $message) {
+    currentCompany()->runFor($this->company, fn () => ($party === 'company' ? $this->company : $this->customer)->update($details));
+    $id = ($this->draft)();
+
+    ($this->issue)($id)->assertUnprocessable()->assertJsonPath('errors', ["{$party}.{$field}" => [$message]]);
+
+    ($this->assertNothingIssued)($id);
+})->with([
+    'unknown MSIC code' => ['company', ['msic_code' => '99998'], 'msic_code', "The MSIC code of your company is not on LHDN's list."],
+    'unknown state' => ['company', ['state' => 'Klang Valley'], 'state', 'The state of your company is not a state of Malaysia.'],
+    'short phone' => ['company', ['phone' => '999'], 'phone', 'The phone of your company needs 8 to 20 digits.'],
+    'state of a customer' => ['customer', ['state' => 'Atlantis'], 'state', 'The state of the customer is not a state of Malaysia.'],
+    'code of a Malaysian state in another country' => [
+        'customer', ['state' => '10', 'country_code' => 'SGP'], 'state', 'The state of the customer is the code of a Malaysian state, but the country is not MYS.',
+    ],
+    'phone of a customer' => ['customer', ['phone' => '(---)'], 'phone', 'The phone of the customer needs 8 to 20 digits.'],
+]);
+
+test('a state may be a name instead of a code', function () {
+    $this->company->update(['state' => 'Kuala Lumpur']);
+
+    ($this->issue)(($this->draft)())->assertOk();
+});
+
 test('a line does not need a unit code', function () {
     ($this->issue)(($this->draft)(['lines' => [($this->line)(['unit_code' => null])]]))->assertOk();
 });
