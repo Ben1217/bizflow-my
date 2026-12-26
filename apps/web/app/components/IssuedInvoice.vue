@@ -64,6 +64,13 @@ onMounted(() => {
       </div>
     </dl>
 
+    <InvoiceSubmission
+      v-if="invoice.lhdn"
+      :invoice="invoice"
+      :submission="invoice.lhdn"
+      @updated="changed => emit('updated', changed)"
+    />
+
     <div class="parties">
       <InvoiceParty
         v-if="invoice.seller"

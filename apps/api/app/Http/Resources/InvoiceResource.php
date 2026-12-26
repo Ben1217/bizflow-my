@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\DocumentStatus;
 use App\Invoicing\TaxSubtotal;
+use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -50,8 +51,8 @@ class InvoiceResource extends JsonResource
             'total_including_tax' => $this->total_including_tax,
             'rounding' => $this->rounding,
             'total_payable' => $this->total_payable,
-            // Only an issued invoice can be paid.
-            ...($this->status === DocumentStatus::Draft ? [] : $this->paymentDetails()),
+            // Only an issued invoice can be paid and sent to LHDN.
+            ...($this->status === DocumentStatus::Draft ? [] : [...$this->paymentDetails(), 'lhdn' => $this->submission()]),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
@@ -70,6 +71,11 @@ class InvoiceResource extends JsonResource
             'balance' => (string) $balance->balance,
             'payments' => PaymentResource::collection($this->payments),
         ];
+    }
+
+    private function submission(): SubmissionResource
+    {
+        return new SubmissionResource($this->resource, MyInvoisConnection::query()->exists());
     }
 
     /**

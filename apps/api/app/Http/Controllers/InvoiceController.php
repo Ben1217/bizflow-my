@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\IssueInvoice;
+use App\Actions\RequestSubmission;
 use App\Enums\DocumentStatus;
 use App\Http\Requests\IssueInvoiceRequest;
 use App\Http\Requests\SaveInvoiceRequest;
@@ -91,6 +92,15 @@ class InvoiceController extends Controller
         return new InvoiceResource(
             $issueInvoice->handle($invoice, $request->integer('version'), $request->idempotencyKey(), $user),
         );
+    }
+
+    #[Authorize('send', 'invoice')]
+    public function send(Request $request, Company $company, SalesDocument $invoice, RequestSubmission $requestSubmission): InvoiceResource
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return new InvoiceResource($requestSubmission->handle($invoice, $user));
     }
 
     #[Authorize('delete', 'invoice')]

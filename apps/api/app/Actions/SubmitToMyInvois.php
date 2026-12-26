@@ -1,0 +1,266 @@
+<?php
+
+namespace App\Actions;
+
+use App\Enums\DocumentStatus;
+use App\Enums\SubmissionProblem;
+use App\Enums\SubmissionStatus;
+use App\Models\AuditLog;
+use App\Models\MyInvoisConnection;
+use App\Models\MyInvoisSubmission;
+use App\Models\SalesDocument;
+use App\MyInvois\AccessTokens;
+use App\MyInvois\Answer;
+use App\MyInvois\AnswerKind;
+use App\MyInvois\DocumentService;
+use App\MyInvois\InvoiceDocument;
+use App\MyInvois\LoginRefusedException;
+use App\MyInvois\MyInvoisUnavailableException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Gets an issued invoice to LHDN, and never twice. When an answer is lost, it first finds out whether LHDN has the
+ * invoice, because LHDN itself notices a second copy only for two hours. While that is unclear the invoice requires
+ * reconciliation: the app goes on searching, but only the user can have it sent again, which makes it queued.
+ */
+class SubmitToMyInvois
+{
+    /**
+     * How long to wait after each failure. The last one repeats.
+     */
+    public const RETRY_DELAYS = [60, 300, 900, 1800, 3600];
+
+    // Longer than a job may run (Horizon's timeout is 60), and shorter than the queue waits for it (retry_after is 90).
+    private const LOCK_SECONDS = 80;
+
+    // LHDN compares a document with those of the last two hours.
+    private const HOURS_RECOGNISED = 2;
+
+    public function __construct(
+        private readonly AccessTokens $accessTokens,
+        private readonly DocumentService $documentService,
+        private readonly InvoiceDocument $invoiceDocument,
+    ) {}
+
+    /**
+     * @param  int  $attempt  how often this job ran, starting with 1
+     * @return int|null in how many seconds to try again, or null when there is nothing more to do
+     */
+    public function handle(string $invoiceId, int $attempt): ?int
+    {
+        $connection = MyInvoisConnection::query()->first();
+        if ($connection === null) {
+            // Nothing tries again until the user connects the company and sends the invoice, so promise nothing.
+            MyInvoisSubmission::query()
+                ->where('sales_document_id', $invoiceId)
+                ->where('status', SubmissionStatus::Pending)
+                ->update(['problem' => null, 'retry_at' => null]);
+
+            return null;
+        }
+
+        $submission = $this->claim($invoiceId, isRetry: $attempt > 1);
+        if (! $submission instanceof MyInvoisSubmission) {
+            return $submission;
+        }
+
+        $isReconciling = $submission->sent_at !== null;
+        try {
+            $token = $this->accessTokens->of($connection);
+        } catch (LoginRefusedException) {
+            $this->requireReconciliationIf($isReconciling, $invoiceId);
+            $this->release($submission, SubmissionProblem::LoginRefused);
+
+            return null;
+        } catch (MyInvoisUnavailableException) {
+            $this->requireReconciliationIf($isReconciling, $invoiceId);
+
+            return $this->tryLater($submission, $attempt);
+        }
+
+        $invoice = SalesDocument::query()->with('lines')->findOrFail($invoiceId);
+        $answer = $isReconciling
+            ? $this->documentService->find($token, (string) $invoice->number, $submission->issued_at)
+            : $this->send($submission, $invoice, $token);
+        $isUnclear = in_array($answer->kind, [AnswerKind::Unknown, AnswerKind::TokenRefused], true);
+        $this->requireReconciliationIf($isReconciling && $isUnclear, $invoiceId);
+
+        if ($answer->kind === AnswerKind::NotFound) {
+            if ($invoice->status === DocumentStatus::ReconciliationRequired) {
+                $this->release($submission, SubmissionProblem::NotFound);
+
+                return null;
+            }
+            $submission = $this->renewIfForgotten($submission);
+            $answer = $this->send($submission, $invoice, $token);
+        }
+        if ($answer->kind === AnswerKind::TokenRefused) {
+            $this->accessTokens->forget($connection);
+        }
+
+        return $this->finish($submission, $answer, $attempt);
+    }
+
+    /**
+     * After the last try, so that the page no longer promises another one.
+     */
+    public function giveUp(string $invoiceId, SubmissionProblem $problem): void
+    {
+        DB::transaction(function () use ($invoiceId, $problem): void {
+            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            $submission = $this->pending($invoice);
+            // A newer job may still go on.
+            if ($submission !== null && ! $submission->retry_at?->isFuture()) {
+                // The lock stays until it ends, because a newer job may be busy right now.
+                $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save();
+                $this->requireReconciliationIf($submission->sent_at !== null, $invoiceId);
+            }
+        });
+    }
+
+    /**
+     * Makes sure that only one worker at a time is busy with an invoice.
+     *
+     * @return MyInvoisSubmission|int|null the seconds to wait when another worker has it, or null when nothing is to do
+     */
+    private function claim(string $invoiceId, bool $isRetry): MyInvoisSubmission|int|null
+    {
+        return DB::transaction(function () use ($invoiceId, $isRetry): MyInvoisSubmission|int|null {
+            // Locks the invoice, because there may be no submission to lock yet.
+            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            if (! in_array($invoice->status, [DocumentStatus::Queued, DocumentStatus::ReconciliationRequired], true)) {
+                return null;
+            }
+
+            $submission = $this->pending($invoice) ?? (new MyInvoisSubmission)->forceFill([
+                'sales_document_id' => $invoice->id, 'status' => SubmissionStatus::Pending,
+            ]);
+            if ($submission->locked_until?->isFuture()) {
+                return (int) ceil(now()->diffInSeconds($submission->locked_until));
+            }
+            if ($isRetry && $submission->retry_at?->isFuture()) {
+                // The user asked again meanwhile, and that job goes on.
+                return null;
+            }
+
+            $submission->forceFill([
+                // Only a document that LHDN may have must keep its moment.
+                'issued_at' => $submission->sent_at === null ? now() : $submission->issued_at,
+                'locked_until' => now()->addSeconds(self::LOCK_SECONDS),
+                'retry_at' => null,
+            ])->save();
+
+            return $submission;
+        });
+    }
+
+    private function requireReconciliationIf(bool $isRequired, string $invoiceId): void
+    {
+        if (! $isRequired) {
+            return;
+        }
+
+        DB::transaction(function () use ($invoiceId): void {
+            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            if ($invoice->status === DocumentStatus::Queued) {
+                $invoice->forceFill(['status' => DocumentStatus::ReconciliationRequired])->save();
+                AuditLog::ofInvoice(DocumentStatus::ReconciliationRequired->value, $invoice, user: null);
+            }
+        });
+    }
+
+    private function pending(SalesDocument $invoice): ?MyInvoisSubmission
+    {
+        return $invoice->submissions()->where('status', SubmissionStatus::Pending)->first();
+    }
+
+    private function send(MyInvoisSubmission $submission, SalesDocument $invoice, string $token): Answer
+    {
+        $document = $this->invoiceDocument->toJson($invoice, $submission->issued_at);
+        $sentBefore = $submission->sent_at;
+        // Saved before it is sent, so that a worker that dies here leaves a trace.
+        $submission->forceFill(['sent_at' => now(), 'document_hash' => hash('sha256', $document)])->save();
+
+        $answer = $this->documentService->submit($token, $document, (string) $invoice->number);
+        if (in_array($answer->kind, [AnswerKind::NotTaken, AnswerKind::TokenRefused], true)) {
+            // This time does not count. LHDN may still have it from an earlier one.
+            $submission->sent_at = $sentBefore;
+        }
+
+        return $answer;
+    }
+
+    /**
+     * LHDN no longer recognises the old moment, which then has no use and only makes the document look old.
+     */
+    private function renewIfForgotten(MyInvoisSubmission $submission): MyInvoisSubmission
+    {
+        if ($submission->issued_at->isAfter(now()->subHours(self::HOURS_RECOGNISED))) {
+            return $submission;
+        }
+
+        return DB::transaction(function () use ($submission): MyInvoisSubmission {
+            $next = (new MyInvoisSubmission)->forceFill([
+                'sales_document_id' => $submission->sales_document_id,
+                'status' => SubmissionStatus::Pending,
+                'issued_at' => now(),
+                'locked_until' => $submission->locked_until,
+            ]);
+            $submission->forceFill(['status' => SubmissionStatus::Lost, 'locked_until' => null, 'problem' => null])->save();
+            $next->save();
+
+            return $next;
+        });
+    }
+
+    private function finish(MyInvoisSubmission $submission, Answer $answer, int $attempt): ?int
+    {
+        if ($answer->kind === AnswerKind::Accepted) {
+            $this->close($submission, SubmissionStatus::Accepted, DocumentStatus::Submitted, $answer);
+
+            return null;
+        }
+        if ($answer->kind === AnswerKind::Rejected) {
+            $this->close($submission, SubmissionStatus::Rejected, DocumentStatus::Rejected, $answer);
+
+            return null;
+        }
+
+        return $this->tryLater($submission, $attempt, $answer->retryAfter);
+    }
+
+    private function close(MyInvoisSubmission $submission, SubmissionStatus $status, DocumentStatus $invoiceStatus, Answer $answer): void
+    {
+        DB::transaction(function () use ($submission, $status, $invoiceStatus, $answer): void {
+            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
+            $submission->forceFill([
+                'status' => $status,
+                'submission_uid' => $answer->submissionUid,
+                'document_uuid' => $answer->documentUuid,
+                'errors' => $answer->errors === [] ? null : $answer->errors,
+                'answered_at' => now(),
+                'locked_until' => null,
+                'problem' => null,
+            ])->save();
+            $invoice->forceFill(['status' => $invoiceStatus])->save();
+            AuditLog::ofInvoice($invoiceStatus->value, $invoice, user: null);
+        });
+    }
+
+    private function tryLater(MyInvoisSubmission $submission, int $attempt, int $atLeast = 0): int
+    {
+        $delay = max(self::RETRY_DELAYS[min($attempt, count(self::RETRY_DELAYS)) - 1], $atLeast);
+        $this->release($submission, SubmissionProblem::Unavailable, $delay);
+
+        return $delay;
+    }
+
+    private function release(MyInvoisSubmission $submission, SubmissionProblem $problem, ?int $retryIn = null): void
+    {
+        $submission->forceFill([
+            'problem' => $problem,
+            'retry_at' => $retryIn === null ? null : now()->addSeconds($retryIn),
+            'locked_until' => null,
+        ])->save();
+    }
+}

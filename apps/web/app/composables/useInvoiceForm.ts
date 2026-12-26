@@ -27,6 +27,17 @@ export interface EditedLine {
   fields: InvoiceLineFields
 }
 
+/** How far an issued invoice got with LHDN. */
+export interface InvoiceSubmission {
+  is_connected: boolean
+  uuid: string | null
+  submitted_at: string | null
+  errors: { code: string | null, message: string }[]
+  // Why it is not sent yet.
+  problem: 'login_refused' | 'unavailable' | 'not_found' | 'unexpected' | null
+  retry_at: string | null
+}
+
 /** The seller or the buyer, as they were when the invoice was issued. */
 export interface InvoicePartyDetails {
   name: string
@@ -77,6 +88,7 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   amount_paid?: string
   balance?: string
   payments?: InvoicePayment[]
+  lhdn?: InvoiceSubmission
   lines: InvoiceLineDetails[]
 }
 

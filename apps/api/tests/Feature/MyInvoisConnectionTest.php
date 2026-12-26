@@ -46,7 +46,7 @@ beforeEach(function () {
 });
 
 test('the development server passes on the address of LHDN from compose.yaml', function () {
-    expect(ServeCommand::$passthroughVariables)->toContain('MYINVOIS_IDENTITY_URL');
+    expect(ServeCommand::$passthroughVariables)->toContain('MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL');
 });
 
 test('a new company is not connected', function () {
