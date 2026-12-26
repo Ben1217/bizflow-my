@@ -8,6 +8,8 @@ interface InvoiceRow {
   issue_date: string | null
   due_date: string | null
   total_payable: string
+  // Missing on a draft.
+  payment_status?: PaymentStatus
   updated_at: string
 }
 
@@ -99,6 +101,9 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
                 Total (RM)
               </th>
               <th scope="col">
+                Payment
+              </th>
+              <th scope="col">
                 Last changed
               </th>
               <th scope="col">
@@ -125,6 +130,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
               <td class="amount">
                 {{ formatMoney(invoice.total_payable) }}
               </td>
+              <td>{{ invoice.payment_status ? paymentStatusLabel(invoice.payment_status) : '–' }}</td>
               <td>{{ formatDateTime(invoice.updated_at) }}</td>
               <td class="actions">
                 <NuxtLink

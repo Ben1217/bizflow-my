@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\DocumentStatus;
+use App\Enums\PaymentStatus;
 use App\Models\SalesDocument;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -26,6 +28,8 @@ class InvoiceListResource extends JsonResource
             'issue_date' => $this->issue_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
             'total_payable' => $this->total_payable,
+            // Only an issued invoice can be paid.
+            'payment_status' => $this->when($this->status !== DocumentStatus::Draft, fn (): PaymentStatus => $this->balance()->status()),
             'updated_at' => $this->updated_at,
         ];
     }

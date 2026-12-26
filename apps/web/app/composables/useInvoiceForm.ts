@@ -45,6 +45,17 @@ export interface InvoicePartyDetails {
   country_code: string | null
 }
 
+/** Money received for an issued invoice. */
+export interface InvoicePayment {
+  id: string
+  amount: string
+  paid_on: string
+  method: string
+  reference: string | null
+  // Empty while the payment counts.
+  voided_at: string | null
+}
+
 type InvoiceLineDetails = InvoiceLineFields & LineAmounts & {
   product_sku: string | null
   tax_name: string | null
@@ -62,6 +73,10 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   // Missing on a draft.
   seller?: InvoicePartyDetails
   buyer?: InvoicePartyDetails
+  payment_status?: PaymentStatus
+  amount_paid?: string
+  balance?: string
+  payments?: InvoicePayment[]
   lines: InvoiceLineDetails[]
 }
 

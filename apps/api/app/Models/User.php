@@ -20,6 +20,8 @@ class User extends Authenticatable
     use HasFactory, HasUlids, Notifiable;
 
     /**
+     * In the order the user joined them. Until a user can switch companies, the first one is the current company.
+     *
      * @return BelongsToMany<Company, $this, CompanyMember>
      */
     public function companies(): BelongsToMany
@@ -27,7 +29,8 @@ class User extends Authenticatable
         return $this->belongsToMany(Company::class, 'company_members')
             ->using(CompanyMember::class)
             ->withPivot('id', 'role')
-            ->withTimestamps();
+            ->withTimestamps()
+            ->orderBy('company_members.id');
     }
 
     /**

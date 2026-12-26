@@ -26,6 +26,17 @@ class AuditLog extends Model
         static::deleting($refuse);
     }
 
+    public static function ofPayment(string $action, Payment $payment, User $user): void
+    {
+        (new self)->forceFill([
+            'user_id' => $user->id,
+            'action' => $action,
+            'subject_type' => 'payment',
+            'subject_id' => $payment->id,
+            'details' => ['invoice_id' => $payment->sales_document_id, 'amount' => $payment->amount],
+        ])->save();
+    }
+
     /**
      * @return array<string, string>
      */

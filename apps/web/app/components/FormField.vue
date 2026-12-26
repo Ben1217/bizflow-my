@@ -9,7 +9,8 @@ const { name, errors, hint, type = 'text' } = defineProps<{
   required?: boolean
   maxlength?: number
   inputmode?: 'decimal'
-  min?: number
+  // A date is text, as YYYY-MM-DD.
+  min?: number | string
   max?: number
   step?: number
 }>()
