@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { getHeader, readBody, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import InvoicePage from '~/pages/companies/[company]/invoices/[invoice].vue'
-import { failWith, field } from './support'
+import { failWith, field, forceClose, isOpen } from './support'
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 mockNuxtImport('navigateTo', () => navigate)
@@ -266,6 +266,52 @@ test('T-4: a double click sends one request, and the dialog stays open meanwhile
   expect(escape.defaultPrevented).toBe(true)
   answer({ data: issued })
   await vi.waitFor(() => expect(page.get('h1').text()).toBe('Invoice INV-000001'))
+})
+
+/** Presses the button, and closes the dialog as a second Esc does while the server is still busy. */
+async function closeWhileIssuing(answer: (event: H3Event) => unknown) {
+  let finish: () => void = () => {}
+  answerIssue(async (event) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    return answer(event)
+  })
+  const page = await openPage()
+  await openDialog(page)
+  await button(page, 'Issue invoice').trigger('click')
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
+
+  await forceClose(page)
+  const wasOpen = isOpen(page)
+  finish()
+  return { page, wasOpen }
+}
+
+test('an issued invoice still shows when the browser closes the dialog while it is issued', async () => {
+  const { page, wasOpen } = await closeWhileIssuing(() => ({ data: issued }))
+
+  await vi.waitFor(() => expect(page.get('h1').text()).toBe('Invoice INV-000001'))
+  expect(wasOpen).toBe(true)
+  expect(page.find('dialog').exists()).toBe(false)
+})
+
+test('what is missing still shows when the browser closes the dialog while it is issued', async () => {
+  const message = 'Add the TIN of the company.'
+  const { page } = await closeWhileIssuing(failWith(422, { message, errors: { 'company.tin': [message] } }))
+
+  await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toContain(message))
+  expect(isOpen(page)).toBe(true)
+  // Nothing is issued any more, so now it may close.
+  await forceClose(page)
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
+})
+
+test('T-3: a conflict still shows when the browser closes the dialog while it is issued', async () => {
+  const { page } = await closeWhileIssuing(failWith(409, { message: 'This invoice was changed somewhere else.', reason: 'stale_version' }))
+
+  await vi.waitFor(() => expect(page.get('dialog').text()).toContain('This invoice was changed somewhere else.'))
+  expect(button(page, 'Load the newer version').exists()).toBe(true)
 })
 
 test('T-3: when the draft changed somewhere else, it offers the newer version', async () => {

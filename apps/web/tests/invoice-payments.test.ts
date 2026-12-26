@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { getHeader, readBody, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import InvoicePage from '~/pages/companies/[company]/invoices/[invoice].vue'
-import { errorBeside, failWith, field } from './support'
+import { errorBeside, failWith, field, forceClose, isOpen } from './support'
 
 const companyPath = '/companies/01k00000000000000000company'
 const invoiceId = '01k0000000000000000invoice'
@@ -76,14 +76,6 @@ async function openDialog(page: VueWrapper, name: string) {
 }
 
 const closed = (page: VueWrapper) => vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
-
-/** What a browser does when Esc is pressed twice: the second time it does not ask, so "cancel" cannot stop it. */
-async function forceClose(page: VueWrapper) {
-  page.get<HTMLDialogElement>('dialog').element.close()
-  await flushPromises()
-}
-
-const isOpen = (page: VueWrapper) => page.find<HTMLDialogElement>('dialog').exists() && page.get<HTMLDialogElement>('dialog').element.open
 
 /** Records each request, and then answers it. */
 function answerRecord(answer: (event: H3Event) => unknown) {
