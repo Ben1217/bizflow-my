@@ -7,11 +7,17 @@ use App\Models\Company;
 use App\Models\Customer;
 use App\Models\SalesDocument;
 use App\Models\SalesDocumentLine;
+use App\MyInvois\MalaysianState;
+use App\MyInvois\MsicCodes;
+use App\MyInvois\PhoneNumber;
 use Illuminate\Database\Eloquent\Model;
 
 /**
  * Lists everything that a draft still needs before it can be issued. These are the fields that LHDN requires:
  * https://sdk.myinvois.hasil.gov.my/documents/invoice-v1-1/ (read 2026-12-26)
+ *
+ * It also refuses details that LHDN is known to reject, because an issued invoice can no longer be corrected:
+ * https://sdk.myinvois.hasil.gov.my/documentvalidationrules/code-validator-error/ (read 2026-12-26)
  *
  * The SST number is not in the list, because only a registered business has one.
  */
@@ -47,6 +53,8 @@ class MissingInvoiceDetails
     {
         return [
             ...$this->emptyFields($company, 'company', 'your company', self::COMPANY_FIELDS),
+            ...$this->unknownMsicCode($company),
+            ...$this->wrongFields($company, 'company', 'your company'),
             ...$this->ofCustomer($draft->customer),
             ...$this->ofDueDate($draft, $issueDate),
             ...$this->ofLines($draft),
@@ -65,7 +73,10 @@ class MissingInvoiceDetails
         // LHDN has fixed values for a buyer who gives no details.
         return $customer->is_general_public
             ? []
-            : $this->emptyFields($customer, 'customer', 'the customer', self::CUSTOMER_FIELDS);
+            : [
+                ...$this->emptyFields($customer, 'customer', 'the customer', self::CUSTOMER_FIELDS),
+                ...$this->wrongFields($customer, 'customer', 'the customer'),
+            ];
     }
 
     /**
@@ -131,5 +142,39 @@ class MissingInvoiceDetails
         }
 
         return $messages;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function unknownMsicCode(Company $company): array
+    {
+        return blank($company->msic_code) || MsicCodes::descriptionOf($company->msic_code) !== null
+            ? []
+            : ['company.msic_code' => "The MSIC code of your company is not on LHDN's list."];
+    }
+
+    /**
+     * Skips empty fields, which have their own message.
+     *
+     * @return array<string, string>
+     */
+    private function wrongFields(Company|Customer $record, string $prefix, string $owner): array
+    {
+        $state = (string) $record->state;
+        $phone = (string) $record->phone;
+        $isInMalaysia = $record->country_code === MalaysianState::COUNTRY;
+
+        return array_filter([
+            "{$prefix}.state" => match (true) {
+                blank($state), blank($record->country_code) => null,
+                $isInMalaysia && MalaysianState::codeOf($state) === null => "The state of {$owner} is not a state of Malaysia.",
+                ! $isInMalaysia && MalaysianState::isCode($state) => "The state of {$owner} is the code of a Malaysian state, but the country is not MYS.",
+                default => null,
+            },
+            "{$prefix}.phone" => blank($phone) || PhoneNumber::isValid($phone, $record->country_code)
+                ? null
+                : "The phone of {$owner} needs 8 to 20 digits.",
+        ]);
     }
 }

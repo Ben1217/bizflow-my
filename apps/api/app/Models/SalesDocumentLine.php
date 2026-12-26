@@ -16,6 +16,7 @@ use LogicException;
  * @property numeric-string $unit_price
  * @property numeric-string $discount
  * @property numeric-string|null $tax_percentage
+ * @property numeric-string $gross
  * @property numeric-string $taxable
  * @property numeric-string $tax
  */

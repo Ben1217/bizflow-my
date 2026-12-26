@@ -100,6 +100,8 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs, and a warning before issuing
   when it cannot print some of the text, such as Tamil, Jawi or emoji
 - Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
+- The JSON document that LHDN needs for each issued invoice, which is not sent yet, and a check before issuing for details that
+  LHDN would reject
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
