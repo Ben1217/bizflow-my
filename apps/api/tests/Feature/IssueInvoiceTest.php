@@ -13,6 +13,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
@@ -25,41 +26,6 @@ uses(DatabaseTruncation::class);
 afterAll(function () {
     RefreshDatabaseState::$migrated = false;
 });
-
-const COMPANY_DETAILS = [
-    'name' => 'Syarikat Contoh Sdn. Bhd.',
-    'tin' => 'C2584563222',
-    'registration_number' => '202001234567',
-    'sst_number' => null,
-    'msic_code' => '46510',
-    'address_line_1' => 'Lot 66',
-    'address_line_2' => null,
-    'address_line_3' => null,
-    'postcode' => '50480',
-    'city' => 'Kuala Lumpur',
-    'state' => '14',
-    'country_code' => 'MYS',
-    'phone' => '+60312345678',
-    'email' => null,
-];
-
-const CUSTOMER_DETAILS = [
-    'name' => 'Kedai Maju',
-    'tin' => 'C2584563200',
-    'id_type' => 'BRN',
-    'id_value' => '201901234567',
-    'sst_number' => null,
-    'phone' => '+60123456789',
-    'email' => null,
-    'address_line_1' => '12 Jalan Besar',
-    'address_line_2' => null,
-    'address_line_3' => null,
-    'postcode' => null,
-    'city' => 'Ipoh',
-    'state' => '08',
-    'country_code' => 'MYS',
-    'is_general_public' => false,
-];
 
 beforeEach(function () {
     // 02:00 on the 27th in Malaysia, while it is still the 26th in UTC.
@@ -147,6 +113,22 @@ test('the ID number of the customer is not readable in the database, and not in 
     expect(json_encode(DB::table('sales_documents')->first()))->not->toContain(CUSTOMER_DETAILS['id_value'])
         ->and($response->content())->not->toContain(CUSTOMER_DETAILS['id_value'])
         ->and(array_intersect(['company_snapshot', 'customer_snapshot', 'issue_key'], array_keys($response->json('data'))))->toBe([]);
+});
+
+test('an issued invoice shows the seller and the buyer as they were then, and a draft has neither', function () {
+    $id = ($this->draft)();
+    $draft = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
+    expect($draft)->not->toHaveKey('seller')->not->toHaveKey('buyer');
+
+    ($this->issue)($id)->assertOk();
+    currentCompany()->runFor($this->company, function (): void {
+        $this->company->update(['name' => 'New name', 'city' => 'New city']);
+        $this->customer->update(['name' => 'New customer', 'phone' => '+60111111111']);
+    });
+
+    $issued = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
+    expect($issued['seller'])->toEqual(Arr::except(COMPANY_DETAILS, 'msic_code'))
+        ->and($issued['buyer'])->toEqual(Arr::except(CUSTOMER_DETAILS, ['id_type', 'id_value', 'is_general_public']));
 });
 
 test('numbers follow each other without a gap, and each company has its own', function () {

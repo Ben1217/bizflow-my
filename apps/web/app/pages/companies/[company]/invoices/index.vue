@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { Invoice } from '~/composables/useInvoiceForm'
-
 interface InvoiceRow {
   id: string
   // Empty until the invoice is issued.
@@ -16,7 +14,7 @@ interface InvoiceRow {
 const paths = useCompanyPaths()
 const route = useRoute()
 const { list, error, isLoading, refresh } = usePagedList<InvoiceRow>(`${paths.api}/invoices`, ['status', 'search'])
-const { requestError, isPending, request } = useRecordRequests('copy')
+const { requestError, isPending, duplicate } = useDuplicateInvoice()
 
 const emptyMessage = computed(() => {
   if (route.query.search) {
@@ -28,19 +26,6 @@ const emptyMessage = computed(() => {
 /** Tells a screen reader which invoice a link or button belongs to. */
 function nameOf({ number, customer_name: customer }: InvoiceRow) {
   return number ?? (customer ? `the draft for ${customer}` : 'the draft without a customer')
-}
-
-async function duplicate(invoice: InvoiceRow) {
-  // A double click arrives before the button is disabled.
-  if (isPending.value) {
-    return
-  }
-  const url = `${paths.api}/invoices/${encodeURIComponent(invoice.id)}/duplicate`
-  const response = await request<{ data: Invoice }>(url, 'POST')
-
-  if (response?.body) {
-    await navigateTo(`${paths.page}/invoices/${response.body.data.id}`)
-  }
 }
 
 useSeoMeta({ title: 'Invoices - InvoiceDesk' })
@@ -153,7 +138,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
                   type="button"
                   :disabled="isPending"
                   :aria-label="`Duplicate ${nameOf(invoice)}`"
-                  @click="duplicate(invoice)"
+                  @click="duplicate(invoice.id)"
                 >
                   Duplicate
                 </button>

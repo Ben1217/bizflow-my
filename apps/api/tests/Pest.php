@@ -23,6 +23,42 @@ pest()->extend(TestCase::class)->in('Feature');
 
 const MONEY_VECTORS = __DIR__.'/../../../fixtures/money-vectors.json';
 
+// Everything an invoice needs before it can be issued.
+const COMPANY_DETAILS = [
+    'name' => 'Syarikat Contoh Sdn. Bhd.',
+    'tin' => 'C2584563222',
+    'registration_number' => '202001234567',
+    'sst_number' => null,
+    'msic_code' => '46510',
+    'address_line_1' => 'Lot 66',
+    'address_line_2' => null,
+    'address_line_3' => null,
+    'postcode' => '50480',
+    'city' => 'Kuala Lumpur',
+    'state' => '14',
+    'country_code' => 'MYS',
+    'phone' => '+60312345678',
+    'email' => null,
+];
+
+const CUSTOMER_DETAILS = [
+    'name' => 'Kedai Maju',
+    'tin' => 'C2584563200',
+    'id_type' => 'BRN',
+    'id_value' => '201901234567',
+    'sst_number' => null,
+    'phone' => '+60123456789',
+    'email' => null,
+    'address_line_1' => '12 Jalan Besar',
+    'address_line_2' => null,
+    'address_line_3' => null,
+    'postcode' => null,
+    'city' => 'Ipoh',
+    'state' => '08',
+    'country_code' => 'MYS',
+    'is_general_public' => false,
+];
+
 /**
  * The frontend reads the same file, see apps/web/tests/invoice-amounts.test.ts.
  *
