@@ -33,12 +33,12 @@ class IssueInvoice
 
     private const NUMBER_FORMAT = 'INV-%06d';
 
-    private const COMPANY_DETAILS = [
+    public const COMPANY_DETAILS = [
         'name', 'tin', 'registration_number', 'sst_number', 'msic_code', 'address_line_1', 'address_line_2',
         'address_line_3', 'postcode', 'city', 'state', 'country_code', 'phone', 'email',
     ];
 
-    private const CUSTOMER_DETAILS = [
+    public const CUSTOMER_DETAILS = [
         'name', 'tin', 'id_type', 'id_value', 'sst_number', 'phone', 'email', 'address_line_1', 'address_line_2',
         'address_line_3', 'postcode', 'city', 'state', 'country_code', 'is_general_public',
     ];

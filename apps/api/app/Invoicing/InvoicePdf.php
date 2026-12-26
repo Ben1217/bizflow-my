@@ -25,6 +25,12 @@ class InvoicePdf
 
     private const MAIN_FONT = 'DejaVu Sans';
 
+    // The main font has these letters, but Dompdf neither joins them nor writes them from right to left.
+    private const RIGHT_TO_LEFT = '/[\p{Arabic}\p{Hebrew}\p{Syriac}\p{Thaana}\p{Nko}]/u';
+
+    // Dompdf leaves these out itself, for example the end of a line.
+    private const CONTROL_CHARACTER = '/\p{Cc}/u';
+
     // In points, like everything below. The margins of the page are in the view.
     private const FOOTER_FONT_SIZE = 7.5;
 
@@ -51,6 +57,29 @@ class InvoicePdf
         $this->addFooter($pdf->getCanvas(), $pdf->getFontMetrics(), (string) $invoice->number);
 
         return $pdf->output();
+    }
+
+    /**
+     * Finds the characters that would be missing or wrong on the invoice, each of them once.
+     *
+     * @return list<string>
+     */
+    public function unprintableCharacters(string $text): array
+    {
+        $characters = array_unique(mb_str_split($text));
+        $this->allowEnoughMemory();
+        $pdf = $this->pdfWithFonts();
+        $canvas = $pdf->getCanvas();
+        $fonts = array_map($pdf->getFontMetrics()->getFont(...), [self::MAIN_FONT, self::CHINESE_FONT]);
+
+        return array_values(array_filter($characters, function (string $character) use ($canvas, $fonts): bool {
+            if (preg_match(self::CONTROL_CHARACTER, $character) === 1) {
+                return false;
+            }
+
+            return preg_match(self::RIGHT_TO_LEFT, $character) === 1
+                || ! array_any($fonts, fn (?string $font): bool => $font !== null && $canvas->font_supports_char($font, $character));
+        }));
     }
 
     /**
@@ -151,7 +180,7 @@ class InvoicePdf
      * @param  array<string, mixed>|null  $snapshot
      * @return array{name: string, address: list<string>, details: array<string, string>}
      */
-    private function party(?array $snapshot): array
+    public function party(?array $snapshot): array
     {
         if ($snapshot === null) {
             throw new LogicException('Only an issued invoice has the details that its PDF needs.');

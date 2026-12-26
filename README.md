@@ -97,7 +97,8 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - Autosave, which never overwrites a draft that was changed in another tab
 - Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all
 - A page for each issued invoice, with the seller and buyer as they were when it was issued, its lines, taxes and totals
-- A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs
+- A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs, and a warning before issuing
+  when it cannot print some of the text, such as Tamil, Jawi or emoji
 - Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
