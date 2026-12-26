@@ -278,17 +278,19 @@ const movement = {
 test('shows the stock level and history on the product page', async () => {
   handlers.movements.mockReturnValue({
     ...listOf([
+      { ...movement, id: 'movement-3', reason: 'sale', quantity: '-1.0000', level_after: '6.5000', note: 'INV-000001' },
       movement,
       { ...movement, id: 'movement-1', reason: 'opening_balance', quantity: '10.0000', level_after: '10.0000', note: null, user: null },
     ]),
-    stock_level: '7.5000',
+    stock_level: '6.5000',
   })
 
   const page = await mountPage(EditPage, `${pagePath}/${productId}`)
 
-  await vi.waitFor(() => expect(page.text()).toContain('Current level: 7.5 (unit code MTR)'))
+  await vi.waitFor(() => expect(page.text()).toContain('Current level: 6.5 (unit code MTR)'))
   const rows = page.findAll('tbody tr').map(row => row.findAll('td').map(cell => cell.text()))
   expect(rows).toEqual([
+    [expect.any(String), 'Sale', '-1', '6.5', 'INV-000001', 'Demo Owner'],
     // Half past midnight on the 26th in Malaysia.
     [expect.stringMatching(/26 Dec.* 2026.*12:30/), 'Damage', '-2.5', '7.5', 'Water leak', 'Demo Owner'],
     [expect.any(String), 'Opening balance', '+10', '10', '–', '–'],

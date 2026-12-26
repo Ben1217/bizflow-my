@@ -1,4 +1,4 @@
-// The same reasons as in apps/api/app/Enums/StockReason.php.
+// The reasons a user can choose, as in apps/api/app/Enums/StockReason.php.
 export const OPENING_BALANCE = 'opening_balance'
 
 export const stockReasons = [
@@ -8,6 +8,9 @@ export const stockReasons = [
   { value: 'receipt', label: 'Receipt', quantityLabel: 'Quantity received' },
 ]
 
+// Not in the list above, because nobody can choose it: only issuing an invoice makes a sale.
+const SALE = { value: 'sale', label: 'Sale' }
+
 export function stockReasonLabel(reason: string) {
-  return stockReasons.find(item => item.value === reason)?.label ?? reason
+  return [...stockReasons, SALE].find(item => item.value === reason)?.label ?? reason
 }

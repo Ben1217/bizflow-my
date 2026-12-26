@@ -151,6 +151,7 @@ test('rejects an invalid field and changes nothing', function (string $field, mi
 })->with([
     'missing reason' => ['reason', null],
     'unknown reason' => ['reason', 'theft'],
+    'a sale, which only an invoice can make' => ['reason', 'sale'],
     'missing quantity' => ['quantity', null],
     'zero' => ['quantity', '0'],
     'negative' => ['quantity', '-1'],

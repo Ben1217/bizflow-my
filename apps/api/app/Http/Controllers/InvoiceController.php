@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\IssueInvoice;
 use App\Enums\DocumentStatus;
+use App\Http\Requests\IssueInvoiceRequest;
 use App\Http\Requests\SaveInvoiceRequest;
 use App\Http\Resources\InvoiceListResource;
 use App\Http\Resources\InvoiceResource;
@@ -73,6 +75,21 @@ class InvoiceController extends Controller
         $user = $request->user();
 
         return new InvoiceResource($this->draftInvoices->duplicate($invoice, $user));
+    }
+
+    #[Authorize('issue', 'invoice')]
+    public function issue(
+        IssueInvoiceRequest $request,
+        Company $company,
+        SalesDocument $invoice,
+        IssueInvoice $issueInvoice,
+    ): InvoiceResource {
+        /** @var User $user */
+        $user = $request->user();
+
+        return new InvoiceResource(
+            $issueInvoice->handle($invoice, $request->integer('version'), $request->issueKey(), $user),
+        );
     }
 
     #[Authorize('delete', 'invoice')]

@@ -2,20 +2,46 @@
 
 namespace App\Models;
 
+use App\Enums\DocumentStatus;
 use App\Enums\TaxType;
 use App\Tenancy\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
 /**
  * @property TaxType|null $tax_type_code
+ * @property numeric-string $quantity
+ * @property numeric-string $unit_price
+ * @property numeric-string $discount
+ * @property numeric-string|null $tax_percentage
  * @property numeric-string $taxable
  * @property numeric-string $tax
  */
 class SalesDocumentLine extends Model
 {
     use BelongsToCompany, HasUlids;
+
+    protected static function booted(): void
+    {
+        $refuse = fn (SalesDocumentLine $line) => $line->refuseIfIssued();
+        static::creating($refuse);
+        static::updating($refuse);
+        static::deleting($refuse);
+    }
+
+    private function refuseIfIssued(): void
+    {
+        $isIssued = SalesDocument::query()
+            ->whereKey($this->sales_document_id)
+            ->where('status', '!=', DocumentStatus::Draft)
+            ->exists();
+
+        if ($isIssued) {
+            throw new LogicException('The lines of an issued document are never changed or deleted.');
+        }
+    }
 
     /**
      * @return BelongsTo<Product, $this>

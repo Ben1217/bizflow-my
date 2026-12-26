@@ -4,7 +4,7 @@ import type { EditedLine, Invoice } from '~/composables/useInvoiceForm'
 
 // Without an invoice it starts a new one.
 const { initial, taxRates } = defineProps<{ initial: Invoice | null, taxRates: TaxRateOption[] }>()
-const emit = defineEmits<{ created: [id: string] }>()
+const emit = defineEmits<{ created: [id: string], issued: [invoice: Invoice] }>()
 
 interface NamedRecord { id: string, name: string }
 
@@ -15,7 +15,7 @@ const {
 
 const paths = useCompanyPaths()
 const customersUrl = `${paths.api}/customers`
-const { isLeaving, saveNow } = useAutosave({
+const { isLeaving, saveNow, saveRest } = useAutosave({
   content, isDirty, isPending, hasConflict, save, ownPath: () => `${paths.page}/invoices/${saved.value?.id}`,
 })
 
@@ -44,6 +44,10 @@ watch(hasConflict, (value) => {
 })
 
 async function showNewer(invoice: Invoice) {
+  if (invoice.status !== 'draft') {
+    emit('issued', invoice)
+    return
+  }
   show(invoice)
   // The field that had the focus may be on a line that is gone.
   await nextTick()
@@ -53,10 +57,44 @@ async function showNewer(invoice: Invoice) {
 // Only here and not after an autosave, which must not take the focus away from someone who types.
 async function submit() {
   await saveNow()
+  await focusFirstError()
+}
+
+async function focusFirstError() {
   if (requestError.value) {
     await nextTick()
     formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }
+}
+
+// Kept for as long as the editor is open, so that trying again after a lost connection cannot issue the invoice twice.
+const issueKey = crypto.randomUUID()
+const isIssueShown = ref(false)
+
+/** Saves first, because the server issues what is saved. */
+async function askToIssue() {
+  await saveRest()
+  if (!saved.value) {
+    // A new invoice that nobody typed in yet. The server then lists what it needs.
+    await saveNow()
+  }
+
+  if (saved.value && !isDirty.value) {
+    isIssueShown.value = true
+  }
+  else if (hasConflict.value) {
+    isConflictShown.value = true
+  }
+  else {
+    await focusFirstError()
+  }
+}
+
+function showIssueConflict(message: string) {
+  requestError.value = message
+  hasConflict.value = true
+  // Not left to the watcher above, which only sees a change.
+  isConflictShown.value = true
 }
 
 async function focusField(line: EditedLine | undefined, field: string) {
@@ -219,6 +257,12 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
       >
         Save
       </button>
+      <button
+        type="button"
+        @click="askToIssue"
+      >
+        Issue…
+      </button>
       <span role="status">{{ saveStatus }}</span>
     </div>
   </form>
@@ -228,6 +272,14 @@ function onLineKeydown(event: KeyboardEvent, index: number) {
     :message="requestError"
     @loaded="showNewer"
     @close="isConflictShown = false"
+  />
+  <IssueInvoiceDialog
+    v-if="isIssueShown && saved"
+    :invoice="saved"
+    :issue-key="issueKey"
+    @issued="invoice => emit('issued', invoice)"
+    @conflict="showIssueConflict"
+    @close="isIssueShown = false"
   />
 </template>
 

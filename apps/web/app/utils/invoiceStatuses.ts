@@ -5,3 +5,7 @@ export const invoiceStatuses: { value: InvoiceStatus, label: string }[] = [
   { value: 'draft', label: 'Draft' },
   { value: 'queued', label: 'Queued' },
 ]
+
+export function invoiceStatusLabel(status: InvoiceStatus): string | undefined {
+  return invoiceStatuses.find(({ value }) => value === status)?.label
+}

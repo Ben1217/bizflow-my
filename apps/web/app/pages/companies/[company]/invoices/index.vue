@@ -25,8 +25,6 @@ const emptyMessage = computed(() => {
   return route.query.status ? 'There are no invoices with this status.' : 'There are no invoices yet.'
 })
 
-const statusLabel = (invoice: InvoiceRow) => invoiceStatuses.find(({ value }) => value === invoice.status)?.label
-
 /** Tells a screen reader which invoice a link or button belongs to. */
 function nameOf({ number, customer_name: customer }: InvoiceRow) {
   return number ?? (customer ? `the draft for ${customer}` : 'the draft without a customer')
@@ -132,7 +130,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
                 {{ invoice.number ?? '–' }}
               </td>
               <td>{{ invoice.customer_name ?? '–' }}</td>
-              <td>{{ statusLabel(invoice) }}</td>
+              <td>{{ invoiceStatusLabel(invoice.status) }}</td>
               <td class="amount">
                 {{ invoice.issue_date ? formatDate(invoice.issue_date) : '–' }}
               </td>

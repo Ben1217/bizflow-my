@@ -29,7 +29,11 @@ export interface EditedLine {
 
 export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   id: string
+  // Empty until the invoice is issued.
+  number: string | null
+  status: InvoiceStatus
   version: number
+  issue_date: string | null
   customer_name: string | null
   lines: (InvoiceLineFields & LineAmounts & { product_sku: string | null })[]
 }
