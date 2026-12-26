@@ -32,6 +32,7 @@ Route::middleware('auth')->group(function () {
         Route::apiResource('invoices', InvoiceController::class);
         Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate']);
         Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue']);
+        Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->middleware('throttle:30,1');
         Route::get('invoices/{invoice}/unprintable-text', UnprintableTextController::class);
         Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);

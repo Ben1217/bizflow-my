@@ -2,11 +2,9 @@
 
 namespace App\MyInvois;
 
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
-use LogicException;
 use SensitiveParameter;
 
 /**
@@ -22,8 +20,6 @@ class IdentityService
     // The other errors are about the request itself, and not about the details of the company.
     private const REFUSALS = ['invalid_client', 'invalid_grant', 'unauthorised_client', 'unauthorized_client'];
 
-    public function __construct(private readonly Application $app) {}
-
     /**
      * @throws LoginRefusedException
      * @throws MyInvoisUnavailableException
@@ -37,7 +33,7 @@ class IdentityService
                 ->timeout(self::TIMEOUT_SECONDS)
                 // Following a redirect would send the secret to another address.
                 ->withoutRedirecting()
-                ->post("{$this->baseUrl()}/connect/token", [
+                ->post(ServerAddress::of('identity_url').'/connect/token', [
                     'client_id' => $clientId,
                     'client_secret' => $clientSecret,
                     'grant_type' => 'client_credentials',
@@ -64,18 +60,5 @@ class IdentityService
         }
 
         return new AccessToken($token, $secondsToLive);
-    }
-
-    private function baseUrl(): string
-    {
-        $url = config('myinvois.identity_url');
-        if (! is_string($url) || $url === '') {
-            throw new LogicException('MYINVOIS_IDENTITY_URL is not set.');
-        }
-        if (! str_starts_with($url, 'https://') && ! $this->app->environment('local', 'testing')) {
-            throw new LogicException('MYINVOIS_IDENTITY_URL must start with https, because secrets are sent to it.');
-        }
-
-        return rtrim($url, '/');
     }
 }

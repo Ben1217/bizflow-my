@@ -46,7 +46,7 @@ class SalesDocument extends Model
     use BelongsToCompany, HasFactory, HasUlids;
 
     // What InvoiceResource shows beside the document itself.
-    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments'];
+    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments', 'submissions'];
 
     private const NOTHING_PAID = '0.00';
 
@@ -142,6 +142,16 @@ class SalesDocument extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class)->orderBy('id');
+    }
+
+    /**
+     * The attempts to get it to LHDN, with the latest one first.
+     *
+     * @return HasMany<MyInvoisSubmission, $this>
+     */
+    public function submissions(): HasMany
+    {
+        return $this->hasMany(MyInvoisSubmission::class)->orderByDesc('id');
     }
 
     /**

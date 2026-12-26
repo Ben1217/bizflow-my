@@ -100,12 +100,15 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs, and a warning before issuing
   when it cannot print some of the text, such as Tamil, Jawi or emoji
 - Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
-- The JSON document that LHDN needs for each issued invoice, which is not sent yet, and a check before issuing for details that
+- The JSON document that LHDN needs for each issued invoice, and a check before issuing for details that
   LHDN would reject
 - A connection to MyInvois for each company, with both client secrets encrypted and a login token that all workers share.
   In development it logs in to the fake server
+- Issued invoices are sent to LHDN in the background, never twice, and the invoice page shows whether LHDN received or
+  rejected them. When LHDN's answer stays unclear, the invoice requires reconciliation and only the user can have it sent
+  again. In development they go to the fake server
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: sending to LHDN with the QR code, checking a TIN, cancelling an invoice, credit and debit notes, a dashboard,
-a screen for the audit log, and login with roles.
+Not built yet: LHDN's answer whether an invoice is valid, its QR code, checking a TIN, cancelling an invoice, credit and
+debit notes, a dashboard, a screen for the audit log, and login with roles.

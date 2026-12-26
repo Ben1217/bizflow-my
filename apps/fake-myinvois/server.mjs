@@ -1,5 +1,8 @@
-// Stands in for LHDN's MyInvois during development. Only the token call exists; the rest comes in M3.
-// Contract: https://sdk.myinvois.hasil.gov.my/api/07-login-as-taxpayer-system/ (read 2026-12-24)
+// Stands in for LHDN's MyInvois during development. It forgets everything when it stops. Contracts (read 2026-12-27):
+// https://sdk.myinvois.hasil.gov.my/api/07-login-as-taxpayer-system/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/
+import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
@@ -10,6 +13,13 @@ const DEFAULT_SCOPE = 'InvoicingAPI'
 const WRONG_CLIENT_ID = 'wrong-id'
 const WRONG_CLIENT_SECRET = 'wrong-secret'
 const CLIENT_ID_WHEN_DOWN = 'server-down'
+// These can log in, and then something goes wrong with each new document.
+const CLIENT_ID_WHEN_REJECTED = 'reject-all'
+const CLIENT_ID_WHEN_BUSY = 'too-busy'
+// Keeps the document, but the answer never arrives.
+const CLIENT_ID_WHEN_ANSWER_IS_LOST = 'lost-answer'
+const BUSY_SECONDS = 120
+const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
 const REQUIRED_FIELDS = ['client_id', 'client_secret', 'grant_type']
 
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -19,10 +29,12 @@ function sendJson(response, status, body) {
   response.end(JSON.stringify(body))
 }
 
-async function readForm(request) {
-  const chunks = await Array.fromAsync(request)
-  return new URLSearchParams(Buffer.concat(chunks).toString())
+async function readBody(request) {
+  return Buffer.concat(await Array.fromAsync(request)).toString()
 }
+
+const sendError = (response, status, errorCode, error) =>
+  sendJson(response, status, { status: 'Invalid', error: { errorCode, error, innerError: null } })
 
 // Has the shape of a JWT, but the signature is not real.
 function createToken(clientId) {
@@ -32,7 +44,7 @@ function createToken(clientId) {
 }
 
 async function handleToken(request, response) {
-  const form = await readForm(request)
+  const form = new URLSearchParams(await readBody(request))
   const missingField = REQUIRED_FIELDS.find(field => !form.get(field))
 
   if (missingField) {
@@ -56,13 +68,109 @@ async function handleToken(request, response) {
   })
 }
 
-export function createFakeMyInvois() {
-  return createServer((request, response) => {
-    if (request.method !== 'POST' || request.url !== '/connect/token') {
-      return sendJson(response, 404, { error: 'not_found' })
-    }
+function clientOf(request) {
+  try {
+    const claims = request.headers.authorization.match(/^Bearer [\w-]+\.([\w-]+)\./)[1]
+    return JSON.parse(Buffer.from(claims, 'base64url')).client_id
+  }
+  catch {
+    // No token, or not one from here, which is all the caller needs to know.
+    return undefined
+  }
+}
 
-    return handleToken(request, response).catch((error) => {
+const newId = () => randomBytes(13).toString('hex').toUpperCase()
+
+/** Answers the invoice, or null when it does not match what was said about it. */
+function readInvoice({ format, document, documentHash, codeNumber }) {
+  const bytes = Buffer.from(document ?? '', 'base64')
+  if (format !== 'JSON' || createHash('sha256').update(bytes).digest('hex') !== documentHash) {
+    return null
+  }
+  const invoice = JSON.parse(bytes.toString()).Invoice[0]
+  return invoice.ID[0]._ === codeNumber ? invoice : null
+}
+
+async function handleSubmission(request, response, client, store) {
+  const body = await readBody(request)
+  if (client === CLIENT_ID_WHEN_BUSY) {
+    response.setHeader('Retry-After', BUSY_SECONDS)
+    return sendError(response, 429, 'TooManyRequests', 'Too many requests')
+  }
+  const key = `${client} ${body}`
+  if (Date.now() - store.bodies.get(key) < DUPLICATE_WINDOW_MS) {
+    return sendError(response, 422, 'DuplicateSubmission', 'An identical submission was received before')
+  }
+
+  let submitted
+  try {
+    submitted = JSON.parse(body).documents.map(item => ({ codeNumber: item.codeNumber, invoice: readInvoice(item) }))
+  }
+  catch {
+    return sendError(response, 400, 'BadStructure', 'The submission is not readable')
+  }
+
+  const submissionUid = newId()
+  const isAccepted = ({ invoice }) => invoice !== null && client !== CLIENT_ID_WHEN_REJECTED
+  const accepted = submitted.filter(isAccepted).map(({ codeNumber, invoice }) => ({ codeNumber, invoice, uuid: newId() }))
+  store.bodies.set(key, Date.now())
+  store.documents.push(...accepted.map(({ codeNumber, invoice, uuid }) => ({
+    client, uuid, submissionUid, internalId: codeNumber, status: 'Submitted',
+    dateTimeIssued: `${invoice.IssueDate[0]._}T${invoice.IssueTime[0]._}`,
+  })))
+
+  if (client === CLIENT_ID_WHEN_ANSWER_IS_LOST) {
+    return response.destroy()
+  }
+  return sendJson(response, 202, {
+    submissionUid: accepted.length ? submissionUid : null,
+    acceptedDocuments: accepted.map(({ codeNumber, uuid }) => ({ uuid, invoiceCodeNumber: codeNumber })),
+    rejectedDocuments: submitted.filter(item => !isAccepted(item)).map(({ codeNumber }) => ({
+      invoiceCodeNumber: codeNumber,
+      error: {
+        errorCode: 'Error03', error: 'Step03-Invalid Core Fields Validator',
+        innerError: [{ errorCode: 'CF321', error: 'The fake server rejects this document on purpose', innerError: null }],
+      },
+    })),
+  })
+}
+
+function handleSearch(url, response, client, store) {
+  const from = url.searchParams.get('issueDateFrom')
+  const to = url.searchParams.get('issueDateTo')
+  if (!from || !to || from >= to) {
+    return sendError(response, 400, 'BadArgument', 'issueDateFrom and issueDateTo are required')
+  }
+  const result = store.documents
+    .filter(item => item.client === client && item.dateTimeIssued >= from && item.dateTimeIssued <= to)
+    .map(({ client: _, ...item }) => item)
+  return sendJson(response, 200, { result, metadata: { totalPages: 1, totalCount: result.length } })
+}
+
+async function handle(request, response, store) {
+  const url = new URL(request.url, 'http://localhost')
+  const route = `${request.method} ${url.pathname.replace(/\/$/, '')}`
+  if (route === 'POST /connect/token') {
+    return handleToken(request, response)
+  }
+  if (!['POST /api/v1.0/documentsubmissions', 'GET /api/v1.0/documents/search'].includes(route)) {
+    return sendJson(response, 404, { error: 'not_found' })
+  }
+
+  const client = clientOf(request)
+  if (!client) {
+    return sendError(response, 401, 'Unauthorized', 'A token is required')
+  }
+  return request.method === 'POST'
+    ? handleSubmission(request, response, client, store)
+    : handleSearch(url, response, client, store)
+}
+
+export function createFakeMyInvois() {
+  const store = { documents: [], bodies: new Map() }
+
+  return createServer((request, response) => {
+    handle(request, response, store).catch((error) => {
       console.error(error)
       response.destroy()
     })

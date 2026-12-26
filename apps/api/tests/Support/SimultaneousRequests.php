@@ -31,17 +31,18 @@ class SimultaneousRequests
      * @param  string  $statement  a part of the SQL that waits for this row
      * @param  list<SentRequest>  $requests
      * @param  bool  $inOrder  whether each request has to wait before the next one starts, which is slower
+     * @param  array<string, string>  $env  more settings for the processes
      * @return list<Answer> in the order of the requests
      */
-    public static function send(Closure $lock, string $statement, array $requests, bool $inOrder = false): array
+    public static function send(Closure $lock, string $statement, array $requests, bool $inOrder = false, array $env = []): array
     {
         $processes = [];
 
         try {
-            DB::transaction(function () use ($lock, $statement, $requests, $inOrder, &$processes): void {
+            DB::transaction(function () use ($lock, $statement, $requests, $inOrder, $env, &$processes): void {
                 $lock();
                 foreach ($requests as $request) {
-                    $processes[] = self::start($request);
+                    $processes[] = self::start($request, $env);
                     if ($inOrder) {
                         self::waitUntilStopped($processes, $statement);
                     }
@@ -61,8 +62,9 @@ class SimultaneousRequests
 
     /**
      * @param  SentRequest  $request
+     * @param  array<string, string>  $env
      */
-    private static function start(array $request): InvokedProcess
+    private static function start(array $request, array $env): InvokedProcess
     {
         return Process::path(base_path())
             ->timeout(self::SECONDS_TO_START + self::SECONDS_TO_FINISH)
@@ -71,6 +73,7 @@ class SimultaneousRequests
                 'AUTH_DRIVER' => DevelopmentActor::DRIVER,
                 'DB_DATABASE' => self::DATABASE,
                 'QUEUE_CONNECTION' => 'sync',
+                ...$env,
             ])
             ->start([PHP_BINARY, __DIR__.'/send-request.php', json_encode($request, JSON_THROW_ON_ERROR)]);
     }
