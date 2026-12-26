@@ -45,7 +45,13 @@ docker compose exec web-dev npm run lint
 docker compose exec web-dev npm run typecheck
 ```
 
-GitHub runs the same checks on every push.
+`make test` includes tests that send several requests at the same moment. To repeat only those, ten times in a row:
+
+```sh
+docker compose exec app sh tests/repeat-concurrency-tests.sh
+```
+
+GitHub runs the same checks on every push, with a real MySQL database, and repeats the concurrency tests ten times too.
 
 ## What works so far
 
@@ -57,7 +63,8 @@ GitHub runs the same checks on every push.
 - Draft invoices, with an editor that works by keyboard and totals from the server
 - Autosave, which never overwrites a draft that was changed in another tab
 - Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all
+- A page for each issued invoice, with the seller and buyer as they were when it was issued, its lines, taxes and totals
 - An invoice list with status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: a full page for issued invoices, PDF files, payments, sending to LHDN, a dashboard, and login.
+Not built yet: PDF files, payments, sending to LHDN, a dashboard, and login.

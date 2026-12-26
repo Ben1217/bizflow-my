@@ -27,6 +27,30 @@ export interface EditedLine {
   fields: InvoiceLineFields
 }
 
+/** The seller or the buyer, as they were when the invoice was issued. */
+export interface InvoicePartyDetails {
+  name: string
+  tin: string | null
+  // Only the seller has one here.
+  registration_number?: string | null
+  sst_number: string | null
+  phone: string | null
+  email: string | null
+  address_line_1: string | null
+  address_line_2: string | null
+  address_line_3: string | null
+  postcode: string | null
+  city: string | null
+  state: string | null
+  country_code: string | null
+}
+
+type InvoiceLineDetails = InvoiceLineFields & LineAmounts & {
+  product_sku: string | null
+  tax_name: string | null
+  tax_exemption_reason: string | null
+}
+
 export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   id: string
   // Empty until the invoice is issued.
@@ -35,7 +59,10 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   version: number
   issue_date: string | null
   customer_name: string | null
-  lines: (InvoiceLineFields & LineAmounts & { product_sku: string | null })[]
+  // Missing on a draft.
+  seller?: InvoicePartyDetails
+  buyer?: InvoicePartyDetails
+  lines: InvoiceLineDetails[]
 }
 
 const MOST_LINES = 100

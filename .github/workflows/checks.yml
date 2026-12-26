@@ -56,6 +56,9 @@ jobs:
         run: ./vendor/bin/phpstan analyse --memory-limit=1G
       - name: Pest
         run: ./vendor/bin/pest
+      # A mistake in the locking may only show now and then, so once is not enough.
+      - name: Concurrency tests, ten times
+        run: sh tests/repeat-concurrency-tests.sh
 
   fake-myinvois:
     runs-on: ubuntu-latest

@@ -18,6 +18,7 @@ use App\Models\SalesDocument;
 use App\Models\User;
 use App\Stock\StockChangeRefusedException;
 use BcMath\Number;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -55,6 +56,18 @@ class IssueInvoice
      * @throws ValidationException
      */
     public function handle(SalesDocument $document, int $version, string $key, User $user): SalesDocument
+    {
+        try {
+            return $this->issueOnce($document, $version, $key, $user);
+        } catch (UniqueConstraintViolationException $exception) {
+            // Another invoice took the key after the check below, at the same moment. Everything here is undone by now.
+            $this->refuseUsedKey($key);
+
+            throw $exception;
+        }
+    }
+
+    private function issueOnce(SalesDocument $document, int $version, string $key, User $user): SalesDocument
     {
         return DB::transaction(function () use ($document, $version, $key, $user): SalesDocument {
             // Locked, so that of two requests at the same moment the second one sees what the first one did.

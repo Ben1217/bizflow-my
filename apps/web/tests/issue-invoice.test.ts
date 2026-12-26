@@ -27,18 +27,30 @@ const draft = {
   total_excluding_tax: '1000.00', total_tax: '80.00', total_including_tax: '1080.00', rounding: '0.00', total_payable: '1080.00',
   created_at: '2026-12-26T01:00:00.000000Z', updated_at: '2026-12-26T01:00:00.000000Z',
 }
-const issued = { ...draft, number: 'INV-000001', status: 'queued', version: 5, issue_date: '2026-12-27' }
+const address = { address_line_2: null, address_line_3: null, postcode: '50480', city: 'Kuala Lumpur', state: '14', country_code: 'MYS' }
+const issued = {
+  ...draft, number: 'INV-000001', status: 'queued', version: 5, issue_date: '2026-12-27',
+  seller: {
+    name: 'Syarikat Contoh', tin: 'C2584563222', registration_number: '202001234567', sst_number: null,
+    phone: '+60312345678', email: 'jualan@contoh.test', address_line_1: 'Lot 66', ...address,
+  },
+  buyer: {
+    name: 'Kedai Maju', tin: 'C2584563200', sst_number: null, phone: '+60123456789', email: null, address_line_1: '12 Jalan Besar', ...address,
+  },
+}
 
 const handlers = {
   show: vi.fn<(event: H3Event) => unknown>(),
   create: vi.fn<(event: H3Event) => unknown>(),
   replace: vi.fn<(event: H3Event) => unknown>(),
   issue: vi.fn<(event: H3Event) => unknown>(),
+  duplicate: vi.fn<(event: H3Event) => unknown>(),
 }
 registerEndpoint(apiPath, { method: 'POST', handler: event => handlers.create(event) })
 registerEndpoint(`${apiPath}/${invoiceId}`, { method: 'GET', handler: event => handlers.show(event) })
 registerEndpoint(`${apiPath}/${invoiceId}`, { method: 'PUT', handler: event => handlers.replace(event) })
 registerEndpoint(`${apiPath}/${invoiceId}/issue`, { method: 'POST', handler: event => handlers.issue(event) })
+registerEndpoint(`${apiPath}/${invoiceId}/duplicate`, { method: 'POST', handler: event => handlers.duplicate(event) })
 registerEndpoint(`/api${companyPath}/tax-rates`, {
   method: 'GET',
   handler: () => ({
@@ -89,6 +101,7 @@ beforeEach(() => {
   handlers.create.mockReset().mockReturnValue({ data: draft })
   handlers.replace.mockReset().mockReturnValue({ data: { ...draft, version: 5 } })
   handlers.issue.mockReset()
+  handlers.duplicate.mockReset().mockReturnValue({ data: { ...draft, id: 'copy-1' } })
   answerIssue(() => ({ data: issued }))
 })
 
@@ -289,6 +302,85 @@ test('T-5: an issued invoice opens without an editor', async () => {
 
   expect(page.get('h1').text()).toBe('Invoice INV-000001')
   expect(page.find('form').exists()).toBe(false)
-  expect(page.findAll('button')).toHaveLength(0)
+  expect(page.findAll('input, select, textarea')).toHaveLength(0)
+  expect(page.findAll('button').map(item => item.text())).toEqual(['Duplicate'])
   expect(page.text()).toContain('Kedai Maju')
+})
+
+function section(page: VueWrapper, heading: string) {
+  const match = page.findAll('section section').find(item => item.find('h2').text() === heading)
+  if (!match) {
+    throw new Error(`No section is called "${heading}".`)
+  }
+  return match
+}
+
+function cells(page: VueWrapper, heading: string) {
+  return section(page, heading).findAll('tbody tr').map(row => row.findAll('th, td').map(cell => cell.text()))
+}
+
+test('shows all of an issued invoice', async () => {
+  handlers.show.mockReturnValue({ data: {
+    ...issued,
+    payment_terms: '30 days',
+    notes: 'Thank you',
+    lines: [
+      ...issued.lines,
+      { ...issued.lines[0], description: 'Export goods', quantity: '2.5000', tax_name: 'Exempt', tax_type_code: 'E', tax_exemption_reason: 'Goods for export' },
+    ],
+    tax_subtotals: [...issued.tax_subtotals, { tax_type_code: 'E', taxable: '2500.00', tax: '0.00' }],
+  } })
+  const page = await openPage()
+
+  const seller = section(page, 'Seller').text()
+  expect(seller).toContain('Syarikat Contoh')
+  expect(seller).toContain('202001234567')
+  expect(seller).toContain('50480 Kuala Lumpur')
+  const buyer = section(page, 'Buyer').text()
+  expect(buyer).toContain('12 Jalan Besar')
+  expect(buyer).toContain('C2584563200')
+  // What was not filled in is left out.
+  expect(buyer).not.toContain('Email')
+  expect(buyer).not.toContain('null')
+
+  const [first, second] = cells(page, 'Lines')
+  expect(first).toEqual(['1', 'Network cable', '1 MTR', '1,000.00', '0.00', '1,000.00', 'Service Tax 8%', '80.00', '1,080.00'])
+  expect(second?.[2]).toBe('2.5 MTR')
+  expect(second?.[6]).toContain('Goods for export')
+  expect(cells(page, 'Tax by type')).toEqual([
+    ['Service Tax', '1,000.00', '80.00'],
+    ['Tax exemption', '2,500.00', '0.00'],
+  ])
+  expect(page.text()).toContain('30 days')
+  expect(section(page, 'Notes').text()).toContain('Thank you')
+})
+
+test('an issued invoice without notes has no empty section for them', async () => {
+  handlers.show.mockReturnValue({ data: issued })
+  const page = await openPage()
+
+  expect(page.findAll('h2').map(heading => heading.text())).toEqual(['Seller', 'Buyer', 'Lines', 'Tax by type', 'Total'])
+})
+
+test('an issued invoice can be duplicated, and a double click makes only one copy', async () => {
+  handlers.show.mockReturnValue({ data: issued })
+  const page = await openPage()
+
+  const duplicate = button(page, 'Duplicate')
+  duplicate.element.click()
+  duplicate.element.click()
+
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(`${pagePath}/copy-1`))
+  expect(handlers.duplicate).toHaveBeenCalledOnce()
+})
+
+test('says when an issued invoice could not be duplicated', async () => {
+  handlers.show.mockReturnValue({ data: issued })
+  handlers.duplicate.mockImplementation(failWith(500, { message: 'Server Error' }))
+  const page = await openPage()
+
+  await button(page, 'Duplicate').trigger('click')
+
+  await vi.waitFor(() => expect(page.get('[role="alert"]').text()).toBe('The copy could not be saved. Try again.'))
+  expect(navigate).not.toHaveBeenCalled()
 })
