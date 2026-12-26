@@ -4,12 +4,14 @@ namespace App\Models;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Invoicing\DraftConflictException;
 use App\Invoicing\TaxSubtotal;
 use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CompanyBuilder;
 use BcMath\Number;
 use Database\Factories\SalesDocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -18,15 +20,24 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use LogicException;
 
 /**
- * An invoice. Only DraftInvoices may write drafts, because it works out the amounts.
+ * An invoice. Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
  *
  * @property DocumentStatus $status
  * @property Carbon|null $issue_date
  * @property Carbon|null $due_date
+ * @property numeric-string $total_excluding_tax
+ * @property numeric-string $total_tax
+ * @property numeric-string $total_including_tax
+ * @property numeric-string $rounding
+ * @property numeric-string $total_payable
+ * @property array<string, mixed>|null $company_snapshot
+ * @property array<string, mixed>|null $customer_snapshot
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
+#[Hidden(['customer_snapshot'])]
 class SalesDocument extends Model
 {
     /** @use HasFactory<SalesDocumentFactory> */
@@ -35,11 +46,73 @@ class SalesDocument extends Model
     // What InvoiceResource shows beside the document itself.
     public const SHOWN_RELATIONS = ['customer', 'lines.product'];
 
+    // What may still change once it is issued.
+    private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at'];
+
+    // The server clock is in UTC, which is still on the day before during the Malaysian morning.
+    private const TIME_ZONE = 'Asia/Kuala_Lumpur';
+
     protected $attributes = [
         'type' => DocumentType::Invoice->value,
         'status' => DocumentStatus::Draft->value,
         'version' => 1,
     ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (SalesDocument $document): void {
+            $isOnlyProgress = array_diff(array_keys($document->getDirty()), self::CHANGES_AFTER_ISSUE) === []
+                && $document->status !== DocumentStatus::Draft;
+
+            if (! $isOnlyProgress) {
+                $document->refuseIfIssued();
+            }
+        });
+        static::deleting(fn (SalesDocument $document) => $document->refuseIfIssued());
+    }
+
+    /**
+     * The date for new documents, as YYYY-MM-DD.
+     */
+    public static function today(): string
+    {
+        return now(self::TIME_ZONE)->toDateString();
+    }
+
+    /**
+     * Call it on a locked document, or another request could still change it.
+     *
+     * @param  int  $version  the version that the user saw
+     *
+     * @throws DraftConflictException
+     */
+    public function refuseUnlessDraft(int $version): void
+    {
+        if ($this->status !== DocumentStatus::Draft) {
+            throw DraftConflictException::notDraft();
+        }
+        if ($this->version !== $version) {
+            throw DraftConflictException::staleVersion();
+        }
+    }
+
+    /**
+     * A last guard for mistakes in the code. Users get a DraftConflictException before it comes to this.
+     */
+    private function refuseIfIssued(): void
+    {
+        if ($this->getOriginal('status') !== DocumentStatus::Draft) {
+            throw new LogicException('An issued document is never changed or deleted.');
+        }
+    }
+
+    /**
+     * An issued document keeps the name that the customer had then.
+     */
+    public function customerName(): ?string
+    {
+        return $this->customer_snapshot['name'] ?? $this->customer?->name;
+    }
 
     /**
      * @return BelongsTo<Customer, $this>
@@ -121,6 +194,8 @@ class SalesDocument extends Model
             'rounding' => 'decimal:2',
             'total_payable' => 'decimal:2',
             'version' => 'integer',
+            'company_snapshot' => 'array',
+            'customer_snapshot' => 'encrypted:array',
         ];
     }
 }

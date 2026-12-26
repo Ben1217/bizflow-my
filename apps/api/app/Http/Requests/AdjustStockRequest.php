@@ -25,7 +25,7 @@ class AdjustStockRequest extends FormRequest
         $lowest = Rule::when($isStocktake, ['min:0'], ['gt:0']);
 
         return [
-            'reason' => ['bail', 'required', 'string', Rule::enum(StockReason::class)],
+            'reason' => ['bail', 'required', 'string', Rule::enum(StockReason::class)->except(StockReason::Sale)],
             // Text, because a JSON number may already have lost decimals.
             'quantity' => ['bail', 'required', 'string', 'numeric', 'decimal:0,4', $lowest, 'max:99999999999.9999'],
             'note' => ['present', 'nullable', 'string', 'max:300'],

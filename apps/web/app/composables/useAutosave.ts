@@ -31,6 +31,14 @@ export function useAutosave({ content, isDirty, isPending, hasConflict, save, ow
     await running
   }
 
+  /** Waits for a save that is running, and then saves what was typed since. */
+  async function saveRest() {
+    await running
+    if (isDirty.value && !hasConflict.value) {
+      await saveNow()
+    }
+  }
+
   function saveSoon() {
     clearTimeout(timer)
     timer = setTimeout(() => {
@@ -54,10 +62,7 @@ export function useAutosave({ content, isDirty, isPending, hasConflict, save, ow
       return
     }
     isLeaving.value = true
-    await running
-    if (isDirty.value && !hasConflict.value) {
-      await saveNow()
-    }
+    await saveRest()
     if (isDirty.value && !window.confirm('The last changes are not saved. Leave the page without them?')) {
       isLeaving.value = false
       return false
@@ -78,5 +83,5 @@ export function useAutosave({ content, isDirty, isPending, hasConflict, save, ow
     window.removeEventListener('beforeunload', warnBeforeClosing)
   })
 
-  return { isLeaving, saveNow }
+  return { isLeaving, saveNow, saveRest }
 }

@@ -8,7 +8,14 @@ const route = useRoute()
 const paths = useCompanyPaths()
 
 const opened = ref({ id: String(route.params.invoice), key: 0 })
-const title = computed(() => route.params.invoice === NEW ? 'New invoice' : 'Draft invoice')
+// Known once the loader finds, or the user makes, an issued invoice.
+const issuedNumber = ref<string | null>(null)
+const title = computed(() => {
+  if (issuedNumber.value) {
+    return `Invoice ${issuedNumber.value}`
+  }
+  return route.params.invoice === NEW ? 'New invoice' : 'Draft invoice'
+})
 let justCreated: string | undefined
 
 useSeoMeta({ title: () => `${title.value} - InvoiceDesk` })
@@ -20,6 +27,7 @@ watch(() => route.params.invoice, (id) => {
   }
   // Empty while the user leaves for another page.
   if (id) {
+    issuedNumber.value = null
     opened.value = { id: String(id), key: opened.value.key + 1 }
   }
 })
@@ -37,6 +45,7 @@ async function showAddressOf(id: string) {
       :id="opened.id === NEW ? null : opened.id"
       :key="opened.key"
       @created="showAddressOf"
+      @issued="number => issuedNumber = number"
     />
   </section>
 </template>

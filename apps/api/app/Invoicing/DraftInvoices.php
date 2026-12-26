@@ -3,7 +3,6 @@
 namespace App\Invoicing;
 
 use App\Actions\CalculateInvoice;
-use App\Enums\DocumentStatus;
 use App\Models\SalesDocument;
 use App\Models\SalesDocumentLine;
 use App\Models\TaxRate;
@@ -33,9 +32,6 @@ class DraftInvoices
 
     // The largest amount that fits the columns.
     private const LARGEST_AMOUNT = '9999999999999.99';
-
-    // The server clock is in UTC, which is still on the day before during the Malaysian morning.
-    private const TIME_ZONE = 'Asia/Kuala_Lumpur';
 
     public function __construct(private readonly CalculateInvoice $calculateInvoice) {}
 
@@ -81,7 +77,7 @@ class DraftInvoices
         return DB::transaction(function () use ($document, $user): SalesDocument {
             // Read again in here, so that a save at the same moment cannot mix old and new lines in the copy.
             $original = SalesDocument::query()->with('lines')->findOrFail($document->id);
-            $today = now(self::TIME_ZONE)->toDateString();
+            $today = SalesDocument::today();
 
             return $this->save(
                 (new SalesDocument)->forceFill(['created_by' => $user->id, 'issue_date' => $today]),
@@ -113,13 +109,7 @@ class DraftInvoices
     private function lockDraft(SalesDocument $document, int $version): SalesDocument
     {
         $draft = SalesDocument::query()->lockForUpdate()->findOrFail($document->id);
-
-        if ($draft->status !== DocumentStatus::Draft) {
-            throw DraftConflictException::notDraft();
-        }
-        if ($draft->version !== $version) {
-            throw DraftConflictException::staleVersion();
-        }
+        $draft->refuseUnlessDraft($version);
 
         return $draft;
     }

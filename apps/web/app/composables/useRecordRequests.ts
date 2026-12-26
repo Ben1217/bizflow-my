@@ -34,8 +34,9 @@ export function useRecordRequests(noun: string) {
     url: string,
     method: 'POST' | 'PUT' | 'DELETE',
     body?: Record<string, unknown>,
+    // The action is what the messages say was not done.
+    { action = method === 'DELETE' ? 'deleted' : 'saved', headers }: { action?: string, headers?: Record<string, string> } = {},
   ): Promise<{ body: T | undefined } | null> {
-    const action = method === 'DELETE' ? 'deleted' : 'saved'
     isPending.value = true
     requestError.value = ''
     fieldErrors.value = {}
@@ -45,6 +46,7 @@ export function useRecordRequests(noun: string) {
       const response = await $fetch.raw<T & { message?: string, errors?: FieldErrors }>(url, {
         method,
         body,
+        headers,
         // A rejected field answers 422 with a body that says which one, so keep the body.
         ignoreResponseError: true,
       })

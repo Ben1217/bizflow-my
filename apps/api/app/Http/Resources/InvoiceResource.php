@@ -23,7 +23,7 @@ class InvoiceResource extends JsonResource
             'status' => $this->status,
             'version' => $this->version,
             'customer_id' => $this->customer_id,
-            'customer_name' => $this->customer?->name,
+            'customer_name' => $this->customerName(),
             'issue_date' => $this->issue_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
             'payment_terms' => $this->payment_terms,
