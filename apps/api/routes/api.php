@@ -6,6 +6,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoicePdfController;
+use App\Http\Controllers\MyInvoisConnectionController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\StockController;
@@ -36,5 +37,10 @@ Route::middleware('auth')->group(function () {
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);
         Route::post('invoices/{invoice}/payments/{payment}/void', [PaymentController::class, 'void']);
         Route::get('stock', [StockController::class, 'index']);
+
+        Route::get('myinvois-connection', [MyInvoisConnectionController::class, 'show']);
+        // Each try is two logins, and LHDN allows 12 a minute.
+        Route::put('myinvois-connection', [MyInvoisConnectionController::class, 'update'])->middleware('throttle:5,1');
+        Route::delete('myinvois-connection', [MyInvoisConnectionController::class, 'destroy']);
     });
 });

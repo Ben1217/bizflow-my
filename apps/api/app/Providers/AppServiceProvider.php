@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Auth\DevelopmentActor;
 use App\Models\User;
 use App\Tenancy\CurrentCompany;
+use Illuminate\Foundation\Console\ServeCommand;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -26,6 +27,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->refuseDevDriverOutsideDevelopment();
+
+        // "artisan serve" hides other variables of the container from the app, and compose.yaml sets this one.
+        ServeCommand::$passthroughVariables[] = 'MYINVOIS_IDENTITY_URL';
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));
 
