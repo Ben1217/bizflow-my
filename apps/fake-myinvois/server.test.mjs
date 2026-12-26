@@ -45,6 +45,19 @@ test('answers 400 for another grant type', async () => {
   assert.equal((await response.json()).error, 'unsupported_grant_type')
 })
 
+test('answers 400 invalid_client for the details that stand for a mistake', async () => {
+  for (const mistake of [{ client_id: 'wrong-id' }, { client_secret: 'wrong-secret' }]) {
+    const response = await requestToken({ ...credentials, ...mistake })
+
+    assert.equal(response.status, 400)
+    assert.equal((await response.json()).error, 'invalid_client')
+  }
+})
+
+test('answers 503 for the client ID that stands for a server that is down', async () => {
+  assert.equal((await requestToken({ ...credentials, client_id: 'server-down' })).status, 503)
+})
+
 test('has no other endpoint', async () => {
   assert.equal((await fetch(`${baseUrl}/connect/token`)).status, 404)
   assert.equal((await fetch(`${baseUrl}/api/v1.0/documents`)).status, 404)

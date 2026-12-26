@@ -23,6 +23,8 @@ services:
       # Test cases shared with the frontend, at the same relative path as in the repository
       - ./fixtures:/var/fixtures:ro
     command: php artisan serve --host=0.0.0.0 --port=8000
+    environment:
+      MYINVOIS_IDENTITY_URL: http://fake-myinvois:8000
     depends_on:
       mysql:
         condition: service_healthy
@@ -59,7 +61,7 @@ services:
       - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
-  # Fake LHDN MyInvois server, token call only
+  # Fake LHDN MyInvois server, token call only. The details for its mistakes are in server.mjs.
   fake-myinvois:
     image: node:22-alpine
     working_dir: /app

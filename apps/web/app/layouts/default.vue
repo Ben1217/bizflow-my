@@ -15,6 +15,7 @@ const menuItems = computed(() => {
           { label: 'Products', to: `/companies/${company.id}/products` },
           { label: 'Stock', to: `/companies/${company.id}/stock` },
           { label: 'Tax rates', to: `/companies/${company.id}/tax-rates` },
+          { label: 'MyInvois', to: `/companies/${company.id}/myinvois` },
         ]
       : []),
   ]

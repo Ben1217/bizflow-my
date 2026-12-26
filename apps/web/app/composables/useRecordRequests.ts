@@ -2,6 +2,8 @@ export type FieldErrors = Partial<Record<string, string[]>>
 
 const HTTP_CONFLICT = 409
 const HTTP_UNPROCESSABLE = 422
+const HTTP_TOO_MANY_REQUESTS = 429
+const HTTP_BAD_GATEWAY = 502
 
 /**
  * Saves and deletes one kind of record.
@@ -60,6 +62,13 @@ export function useRecordRequests(noun: string) {
         // Trying again would not help, so the server says what is in the way.
         requestError.value = response._data.message
         hasConflict.value = true
+      }
+      else if (response.status === HTTP_TOO_MANY_REQUESTS) {
+        requestError.value = 'Too many attempts. Wait a minute and try again.'
+      }
+      else if (response.status === HTTP_BAD_GATEWAY && response._data?.message) {
+        // Another service such as LHDN did not answer, and the message says which one.
+        requestError.value = response._data.message
       }
       else {
         requestError.value = `The ${noun} could not be ${action}. Try again.`

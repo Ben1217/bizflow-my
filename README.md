@@ -102,6 +102,8 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
 - The JSON document that LHDN needs for each issued invoice, which is not sent yet, and a check before issuing for details that
   LHDN would reject
+- A connection to MyInvois for each company, with both client secrets encrypted and a login token that all workers share.
+  In development it logs in to the fake server
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 

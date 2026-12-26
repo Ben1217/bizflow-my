@@ -37,6 +37,16 @@ class AuditLog extends Model
         ])->save();
     }
 
+    public static function ofMyInvoisConnection(string $action, MyInvoisConnection $connection, User $user): void
+    {
+        (new self)->forceFill([
+            'user_id' => $user->id,
+            'action' => $action,
+            'subject_type' => 'myinvois_connection',
+            'subject_id' => $connection->id,
+        ])->save();
+    }
+
     /**
      * @return array<string, string>
      */

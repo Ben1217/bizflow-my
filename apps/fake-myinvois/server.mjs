@@ -6,6 +6,10 @@ import { pathToFileURL } from 'node:url'
 const PORT = 8000
 const TOKEN_LIFETIME_SECONDS = 3600
 const DEFAULT_SCOPE = 'InvoicingAPI'
+// Any other details are accepted. These stand for mistakes, to try them out.
+const WRONG_CLIENT_ID = 'wrong-id'
+const WRONG_CLIENT_SECRET = 'wrong-secret'
+const CLIENT_ID_WHEN_DOWN = 'server-down'
 const REQUIRED_FIELDS = ['client_id', 'client_secret', 'grant_type']
 
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -36,6 +40,12 @@ async function handleToken(request, response) {
   }
   if (form.get('grant_type') !== 'client_credentials') {
     return sendJson(response, 400, { error: 'unsupported_grant_type' })
+  }
+  if (form.get('client_id') === CLIENT_ID_WHEN_DOWN) {
+    return sendJson(response, 503, { error: 'service_unavailable' })
+  }
+  if (form.get('client_id') === WRONG_CLIENT_ID || form.get('client_secret') === WRONG_CLIENT_SECRET) {
+    return sendJson(response, 400, { error: 'invalid_client' })
   }
 
   return sendJson(response, 200, {

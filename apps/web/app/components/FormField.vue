@@ -2,13 +2,14 @@
 const { name, errors, hint, type = 'text' } = defineProps<{
   name: string
   label: string
-  type?: 'text' | 'tel' | 'email' | 'number' | 'date' | 'select' | 'checkbox' | 'textarea'
+  type?: 'text' | 'password' | 'tel' | 'email' | 'number' | 'date' | 'select' | 'checkbox' | 'textarea'
   options?: { value: string, label: string }[]
   errors?: string[]
   hint?: string
   required?: boolean
   maxlength?: number
   inputmode?: 'decimal'
+  autocomplete?: string
   // The ID of a datalist with suggestions.
   list?: string
   // A date is text, as YYYY-MM-DD.
@@ -86,6 +87,7 @@ const describedBy = computed(() => {
       :required="required"
       :maxlength="maxlength"
       :inputmode="inputmode"
+      :autocomplete="autocomplete"
       :list="list"
       :min="min"
       :max="max"
