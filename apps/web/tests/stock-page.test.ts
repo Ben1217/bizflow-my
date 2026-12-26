@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { getQuery, readBody, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import StockPage from '~/pages/companies/[company]/stock/index.vue'
-import { errorBeside, failWith, field } from './support'
+import { errorBeside, failWith, field, forceClose, isOpen } from './support'
 
 const companyPath = '/companies/01k00000000000000000company'
 const pagePath = `${companyPath}/stock`
@@ -169,6 +169,53 @@ test('shows a refusal beside its field, and keeps the dialog and the input', asy
   await vi.waitFor(() => expect(errorBeside(page, 'Quantity damaged')).toBe(message))
   expect(field(page, 'Quantity damaged').element.value).toBe('39')
   await vi.waitFor(() => expect(document.activeElement).toBe(field(page, 'Quantity damaged').element))
+})
+
+/** Saves, and closes the dialog as a second Esc does while the server is still busy. */
+async function closeWhileSaving(page: Page, answer: (event: H3Event) => unknown) {
+  let finish: () => void = () => {}
+  handlers.adjust.mockImplementation(async (event) => {
+    await new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    return answer(event)
+  })
+  await openDialog(page, 'Network cable')
+  await field(page, 'Reason').setValue('damage')
+  await field(page, 'Quantity damaged').setValue('5')
+  await page.get('dialog form').trigger('submit')
+  await vi.waitFor(() => expect(handlers.adjust).toHaveBeenCalledOnce())
+
+  await forceClose(page)
+  const wasOpen = isOpen(page)
+  finish()
+  return wasOpen
+}
+
+test('the new stock still shows when the browser closes the dialog while it is saved', async () => {
+  const page = await mountPage()
+  handlers.list.mockReturnValue(listOf([{ ...cable, stock_level: '33.0000' }, chair]))
+
+  const wasOpen = await closeWhileSaving(page, () => ({ data: {} }))
+
+  await vi.waitFor(() => expect(page.get('tbody tr').text()).toContain('33'))
+  expect(wasOpen).toBe(true)
+  expect(page.get('[role="status"]').text()).toBe('The stock of Network cable was changed.')
+  expect(page.find('dialog').exists()).toBe(false)
+})
+
+test('a refusal still shows when the browser closes the dialog while it is saved', async () => {
+  const page = await mountPage()
+  const message = 'There is not enough stock.'
+
+  await closeWhileSaving(page, failWith(422, { message, errors: { quantity: [message] } }))
+
+  await vi.waitFor(() => expect(errorBeside(page, 'Quantity damaged')).toBe(message))
+  expect(isOpen(page)).toBe(true)
+  expect(field(page, 'Quantity damaged').element.value).toBe('5')
+  // Nothing is saved any more, so now it may close.
+  await forceClose(page)
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
 })
 
 test('Cancel closes the dialog without saving, and it opens empty again', async () => {

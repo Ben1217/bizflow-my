@@ -44,6 +44,15 @@ function keepOpenWhileSaving(event: Event) {
   }
 }
 
+// Pressing Esc twice closes it even so. It then opens again, or the answer of the server would never be shown.
+function onClose() {
+  if (isPending.value) {
+    dialog.value?.showModal()
+    return
+  }
+  emit('close')
+}
+
 onMounted(() => dialog.value?.showModal())
 </script>
 
@@ -52,7 +61,7 @@ onMounted(() => dialog.value?.showModal())
     ref="dialog"
     aria-labelledby="stock-dialog-title"
     @cancel="keepOpenWhileSaving"
-    @close="emit('close')"
+    @close="onClose"
   >
     <h2 id="stock-dialog-title">
       Adjust stock of {{ product.name }}

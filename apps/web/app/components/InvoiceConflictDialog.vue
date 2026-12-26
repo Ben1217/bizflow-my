@@ -21,23 +21,36 @@ async function load() {
   }
   isLoading.value = true
   loadError.value = ''
+  let newer: Invoice
   try {
-    const { data } = await $fetch<{ data: Invoice }>(url)
-    dialog.value?.close()
-    emit('loaded', data)
+    newer = (await $fetch<{ data: Invoice }>(url)).data
   }
   catch {
     loadError.value = 'The newer version could not be loaded. Check your connection and try again.'
+    return
   }
   finally {
     isLoading.value = false
   }
+
+  // Only now, because it opens again when it is closed while loading.
+  dialog.value?.close()
+  emit('loaded', newer)
 }
 
 function keepOpenWhileLoading(event: Event) {
   if (isLoading.value) {
     event.preventDefault()
   }
+}
+
+// Pressing Esc twice closes it even so. It then opens again, or the answer of the server would never be shown.
+function onClose() {
+  if (isLoading.value) {
+    dialog.value?.showModal()
+    return
+  }
+  emit('close')
 }
 
 onMounted(() => dialog.value?.showModal())
@@ -49,7 +62,7 @@ onMounted(() => dialog.value?.showModal())
     aria-labelledby="conflict-title"
     aria-describedby="conflict-message"
     @cancel="keepOpenWhileLoading"
-    @close="emit('close')"
+    @close="onClose"
   >
     <h2 id="conflict-title">
       This draft changed somewhere else

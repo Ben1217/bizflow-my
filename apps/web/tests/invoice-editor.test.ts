@@ -3,7 +3,7 @@ import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils
 import { getQuery, readBody, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import InvoicePage from '~/pages/companies/[company]/invoices/[invoice].vue'
-import { errorBeside, failWith, field } from './support'
+import { errorBeside, failWith, field, forceClose, isOpen } from './support'
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }))
 mockNuxtImport('navigateTo', () => navigate)
@@ -530,6 +530,20 @@ test('the dialog loads the newer version, which can then be edited', async () =>
   await vi.waitFor(() => expect(sent.body).toMatchObject({ version: 9, notes: 'Our text', customer_id: 'customer-2' }))
 })
 
+test('the newer version still shows when the browser closes the dialog while it is loaded', async () => {
+  const page = await openConflict()
+  const answers = answerLater(handlers.show)
+  await buttonOf(page, 'Load the newer version')?.trigger('click')
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+  await forceClose(page)
+  expect(isOpen(page)).toBe(true)
+  answers[0]?.({ data: { ...invoice, version: 9, notes: 'Their text' } })
+
+  await vi.waitFor(() => expect(field(page, 'Notes').element.value).toBe('Their text'))
+  expect(page.find('dialog').exists()).toBe(false)
+})
+
 test('the dialog stays when the newer version could not be loaded', async () => {
   const page = await openConflict()
   handlers.show.mockImplementation(failWith(500, { message: 'Server Error' }))
@@ -538,6 +552,9 @@ test('the dialog stays when the newer version could not be loaded', async () => 
 
   await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toContain('could not be loaded'))
   expect(field(page, 'Notes').element.value).toBe('My text')
+  // Nothing is loaded any more, so now it may close.
+  await forceClose(page)
+  await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
 })
 
 test('leaving the page saves first', async () => {

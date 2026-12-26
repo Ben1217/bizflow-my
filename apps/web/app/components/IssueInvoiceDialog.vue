@@ -45,6 +45,15 @@ function keepOpenWhileIssuing(event: Event) {
   }
 }
 
+// Pressing Esc twice closes it even so. It then opens again, or the answer of the server would never be shown.
+function onClose() {
+  if (isPending.value) {
+    dialog.value?.showModal()
+    return
+  }
+  emit('close')
+}
+
 onMounted(() => dialog.value?.showModal())
 </script>
 
@@ -54,7 +63,7 @@ onMounted(() => dialog.value?.showModal())
     aria-labelledby="issue-title"
     aria-describedby="issue-message"
     @cancel="keepOpenWhileIssuing"
-    @close="emit('close')"
+    @close="onClose"
   >
     <h2 id="issue-title">
       Issue this invoice?
