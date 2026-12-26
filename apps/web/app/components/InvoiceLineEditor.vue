@@ -86,7 +86,7 @@ function fillFrom(product: PickedProduct) {
       class="unit"
       :name="idOf('unit_code')"
       label="Unit code"
-      :maxlength="3"
+      list="unit-codes"
       :errors="errors.unit_code"
     />
     <FormField

@@ -3,9 +3,11 @@
 namespace App\Http\Requests;
 
 use App\Invoicing\DraftInvoices;
+use App\Invoicing\UnitCodes;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\TaxRate;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
 use Illuminate\Foundation\Http\FormRequest;
@@ -52,7 +54,7 @@ class SaveInvoiceRequest extends FormRequest
     }
 
     /**
-     * @return array<string, list<string|ValidationRule|\Stringable>>
+     * @return array<string, list<string|Closure|ValidationRule|\Stringable>>
      */
     public function rules(): array
     {
@@ -70,21 +72,11 @@ class SaveInvoiceRequest extends FormRequest
             'lines.*.product_id' => ['bail', 'present', 'nullable', 'string', $this->own(Product::class, $this->ofLines('product_id'))],
             'lines.*.description' => ['present', 'nullable', 'string', 'max:300'],
             'lines.*.classification_code' => ['bail', 'present', 'nullable', 'string', Rule::in(Product::CLASSIFICATION_CODES)],
-            'lines.*.unit_code' => ['bail', 'present', 'nullable', 'string', 'regex:/^[A-Z0-9]{2,3}$/D'],
+            'lines.*.unit_code' => ['bail', 'present', 'nullable', 'string', UnitCodes::rule()],
             'lines.*.quantity' => ['bail', 'required', ...self::QUANTITY_OR_PRICE, 'gt:0'],
             'lines.*.unit_price' => ['bail', 'required', ...self::QUANTITY_OR_PRICE, 'min:0'],
             'lines.*.discount' => ['bail', 'required', ...self::DISCOUNT],
             'lines.*.tax_rate_id' => ['bail', 'present', 'nullable', 'string', $this->own(TaxRate::class, $this->ofLines('tax_rate_id'))],
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function messages(): array
-    {
-        return [
-            'lines.*.unit_code.regex' => 'The unit code must be two or three capital letters or digits, for example KGM.',
         ];
     }
 

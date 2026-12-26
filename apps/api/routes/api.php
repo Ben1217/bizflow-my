@@ -11,6 +11,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\TaxRateController;
+use App\Http\Controllers\UnprintableTextController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -30,6 +31,7 @@ Route::middleware('auth')->group(function () {
         Route::apiResource('invoices', InvoiceController::class);
         Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate']);
         Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue']);
+        Route::get('invoices/{invoice}/unprintable-text', UnprintableTextController::class);
         Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);
         Route::post('invoices/{invoice}/payments/{payment}/void', [PaymentController::class, 'void']);

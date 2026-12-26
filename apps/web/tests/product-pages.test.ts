@@ -155,6 +155,18 @@ test('deletes a product only after confirmation, then reloads the list', async (
   expect(handlers.remove).toHaveBeenCalledOnce()
 })
 
+test('suggests unit codes, and leaves room to type a name instead of a code', async () => {
+  const page = await mountPage(NewPage, `${pagePath}/new`)
+
+  const unit = field(page, 'Unit code')
+  expect(page.find('datalist').exists()).toBe(false)
+
+  await unit.trigger('focusin')
+  await vi.waitFor(() => expect(page.get('datalist option[value="KGM"]').text()).toBe('kilogram'), { timeout: 5000 })
+  expect(unit.attributes('list')).toBe(page.get('datalist').attributes('id'))
+  expect(unit.attributes('maxlength')).toBeUndefined()
+})
+
 test('creates a product, sending the price as the text that was typed', async () => {
   let body: unknown
   handlers.create.mockImplementation(async (event) => {

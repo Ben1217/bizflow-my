@@ -44,12 +44,14 @@ const handlers = {
   create: vi.fn<(event: H3Event) => unknown>(),
   replace: vi.fn<(event: H3Event) => unknown>(),
   issue: vi.fn<(event: H3Event) => unknown>(),
+  checkText: vi.fn<(event: H3Event) => unknown>(),
   duplicate: vi.fn<(event: H3Event) => unknown>(),
 }
 registerEndpoint(apiPath, { method: 'POST', handler: event => handlers.create(event) })
 registerEndpoint(`${apiPath}/${invoiceId}`, { method: 'GET', handler: event => handlers.show(event) })
 registerEndpoint(`${apiPath}/${invoiceId}`, { method: 'PUT', handler: event => handlers.replace(event) })
 registerEndpoint(`${apiPath}/${invoiceId}/issue`, { method: 'POST', handler: event => handlers.issue(event) })
+registerEndpoint(`${apiPath}/${invoiceId}/unprintable-text`, { method: 'GET', handler: event => handlers.checkText(event) })
 registerEndpoint(`${apiPath}/${invoiceId}/duplicate`, { method: 'POST', handler: event => handlers.duplicate(event) })
 registerEndpoint(`/api${companyPath}/tax-rates`, {
   method: 'GET',
@@ -83,6 +85,7 @@ function button(page: VueWrapper, text: string) {
 async function openDialog(page: VueWrapper) {
   await button(page, 'Issue…').trigger('click')
   await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(true))
+  await vi.waitFor(() => expect(page.get('dialog').text()).not.toContain('Checking'))
 }
 
 /** Records each request, and then answers it. */
@@ -101,6 +104,7 @@ beforeEach(() => {
   handlers.create.mockReset().mockReturnValue({ data: draft })
   handlers.replace.mockReset().mockReturnValue({ data: { ...draft, version: 5 } })
   handlers.issue.mockReset()
+  handlers.checkText.mockReset().mockReturnValue({ data: [] })
   handlers.duplicate.mockReset().mockReturnValue({ data: { ...draft, id: 'copy-1' } })
   answerIssue(() => ({ data: issued }))
 })
@@ -266,6 +270,61 @@ test('T-4: a double click sends one request, and the dialog stays open meanwhile
   expect(escape.defaultPrevented).toBe(true)
   answer({ data: issued })
   await vi.waitFor(() => expect(page.get('h1').text()).toBe('Invoice INV-000001'))
+})
+
+const unprintable = [
+  { field: 'customer.name', message: 'Name of the customer: “நன்றி”' },
+  { field: 'lines.0.description', message: 'Line 1, description: “😀”' },
+]
+
+test('warns about text that the PDF cannot print, and still lets the user issue', async () => {
+  handlers.checkText.mockReturnValue({ data: unprintable })
+  const page = await openPage()
+  await openDialog(page)
+
+  const warning = page.get('dialog [role="status"]')
+  expect(warning.text()).toContain('The PDF cannot print some of the text correctly')
+  expect(warning.findAll('li').map(item => item.text())).toEqual(unprintable.map(({ message }) => message))
+  expect(page.findAll('dialog a').map(link => link.text())).toEqual(['Open the customer'])
+  expect(requests).toEqual([])
+
+  await button(page, 'Issue anyway').trigger('click')
+  await vi.waitFor(() => expect(page.get('h1').text()).toBe('Invoice INV-000001'))
+})
+
+test('says nothing about the PDF when it can print everything', async () => {
+  const page = await openPage()
+  await openDialog(page)
+
+  expect(page.get('dialog').text()).not.toContain('PDF')
+})
+
+test('cannot issue before the text is checked', async () => {
+  let answer: (body: unknown) => void = () => {}
+  handlers.checkText.mockImplementation(() => new Promise((resolve) => {
+    answer = resolve
+  }))
+  const page = await openPage()
+  await button(page, 'Issue…').trigger('click')
+  await vi.waitFor(() => expect(page.get('dialog').text()).toContain('Checking'))
+
+  expect(button(page, 'Issue invoice').attributes('aria-disabled')).toBe('true')
+  await button(page, 'Issue invoice').trigger('click')
+  await flushPromises()
+  expect(requests).toEqual([])
+
+  answer({ data: unprintable })
+  await vi.waitFor(() => expect(button(page, 'Issue anyway').attributes('aria-disabled')).toBe('false'))
+})
+
+test('says when the text could not be checked, and does not block issuing', async () => {
+  handlers.checkText.mockImplementation(failWith(500, { message: 'Server Error' }))
+  const page = await openPage()
+  await openDialog(page)
+
+  expect(page.get('dialog [role="status"]').text()).toContain('could not be checked')
+  await button(page, 'Issue anyway').trigger('click')
+  await vi.waitFor(() => expect(requests).toHaveLength(1))
 })
 
 /** Presses the button, and closes the dialog as a second Esc does while the server is still busy. */

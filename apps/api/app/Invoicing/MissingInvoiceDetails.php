@@ -107,6 +107,8 @@ class MissingInvoiceDetails
         return array_filter([
             'description' => blank($line->description) ? 'add a description.' : null,
             'classification_code' => blank($line->classification_code) ? 'choose a classification.' : null,
+            // Drafts from before the codes were checked can still have another one.
+            'unit_code' => blank($line->unit_code) || UnitCodes::has($line->unit_code) ? null : UnitCodes::HELP,
             'tax_rate_id' => match (true) {
                 $line->tax_type_code === null => 'choose a tax rate.',
                 $lacksReason => 'choose a tax rate that has a reason for the exemption.',

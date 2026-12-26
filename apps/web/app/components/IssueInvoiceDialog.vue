@@ -15,11 +15,40 @@ const { fieldErrors, requestError, isPending, hasConflict, request } = useRecord
 const dialog = useTemplateRef('dialog')
 
 const problems = computed(() => Object.values(fieldErrors.value).flatMap(messages => messages ?? []))
-const concerns = (record: string) => Object.keys(fieldErrors.value).some(name => name.startsWith(`${record}.`))
+
+/** Text that the PDF would leave out or print wrongly. */
+interface UnprintableText { field: string, message: string }
+
+const CHECK_TIMEOUT_MS = 20_000
+
+const unprintable = ref<UnprintableText[]>([])
+const isChecking = ref(true)
+const checkFailed = ref(false)
+const hasWarning = computed(() => checkFailed.value || unprintable.value.length > 0)
+
+const concerns = (record: string) => [...Object.keys(fieldErrors.value), ...unprintable.value.map(({ field }) => field)]
+  .some(name => name.startsWith(`${record}.`))
+
+async function checkText() {
+  try {
+    const { data } = await $fetch<{ data: UnprintableText[] }>(
+      `${paths.api}/invoices/${encodeURIComponent(invoice.id)}/unprintable-text`,
+      { timeout: CHECK_TIMEOUT_MS },
+    )
+    unprintable.value = data
+  }
+  catch {
+    // Only a warning is lost, so the user may still issue the invoice, and is told so.
+    checkFailed.value = true
+  }
+  finally {
+    isChecking.value = false
+  }
+}
 
 async function issue() {
   // The button is not really disabled meanwhile, because the browser would take the focus away.
-  if (isPending.value) {
+  if (isPending.value || isChecking.value) {
     return
   }
   const response = await request<{ data: Invoice }>(
@@ -54,7 +83,10 @@ function onClose() {
   emit('close')
 }
 
-onMounted(() => dialog.value?.showModal())
+onMounted(() => {
+  dialog.value?.showModal()
+  checkText()
+})
 </script>
 
 <template>
@@ -82,6 +114,28 @@ onMounted(() => dialog.value?.showModal())
       The invoice gets its number and today’s date, and its products are taken from the stock.
       This cannot be undone: an issued invoice can no longer be changed or deleted.
     </p>
+    <div role="status">
+      <p v-if="isChecking">
+        Checking the text for the PDF…
+      </p>
+      <p v-else-if="checkFailed">
+        Warning: the text could not be checked, so the PDF may leave out some characters.
+      </p>
+      <template v-else-if="unprintable.length">
+        <p>
+          <strong>Warning:</strong> The PDF cannot print some of the text correctly. It would be missing or wrong here:
+        </p>
+        <ul>
+          <li
+            v-for="{ field, message } in unprintable"
+            :key="field"
+          >
+            {{ message }}
+          </li>
+        </ul>
+        <p>To correct it, cancel and change the text first.</p>
+      </template>
+    </div>
     <div
       role="alert"
       class="error"
@@ -121,10 +175,10 @@ onMounted(() => dialog.value?.showModal())
     <div class="actions">
       <button
         type="button"
-        :aria-disabled="isPending"
+        :aria-disabled="isPending || isChecking"
         @click="issue"
       >
-        {{ isPending ? 'Issuing…' : 'Issue invoice' }}
+        {{ isPending ? 'Issuing…' : hasWarning ? 'Issue anyway' : 'Issue invoice' }}
       </button>
       <button
         type="button"
@@ -169,6 +223,10 @@ dd {
 
 .error {
   color: #b91c1c;
+}
+
+li {
+  overflow-wrap: anywhere;
 }
 
 .links,

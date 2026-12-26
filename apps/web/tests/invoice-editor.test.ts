@@ -279,6 +279,25 @@ test('the up and down arrows stay in the same column', async () => {
   expect(lines(page)).toHaveLength(2)
 })
 
+test('the up and down arrows choose a suggested unit code instead of another line', async () => {
+  const page = await openPage()
+  await buttonOf(page, 'Add line')?.trigger('click')
+  const unit = cell(page, 1, 'Unit code')
+  unit.element.focus()
+
+  const arrow = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+  unit.element.dispatchEvent(arrow)
+  await flushPromises()
+
+  expect(arrow.defaultPrevented).toBe(false)
+  expect(document.activeElement).toBe(unit.element)
+  // One list for all lines, because it is long.
+  await vi.waitFor(() => expect(page.findAll('datalist')).toHaveLength(1), { timeout: 5000 })
+  expect(unit.attributes('list')).toBe(page.get('datalist').attributes('id'))
+  // Room to type a name instead of a code.
+  expect(unit.attributes('maxlength')).toBeUndefined()
+})
+
 test('Alt+Delete and the button remove a line and keep the focus in the list', async () => {
   const page = await openPage()
   await buttonOf(page, 'Add line')?.trigger('click')

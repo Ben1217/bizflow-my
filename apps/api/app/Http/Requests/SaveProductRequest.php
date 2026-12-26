@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Invoicing\UnitCodes;
 use App\Models\Product;
 use App\Tenancy\CurrentCompany;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\Attributes\FailOnUnknownFields;
 use Illuminate\Foundation\Http\FormRequest;
@@ -20,7 +22,7 @@ class SaveProductRequest extends FormRequest
     private const AMOUNT = ['string', 'numeric', 'decimal:0,4', 'min:0', 'max:99999999999.9999'];
 
     /**
-     * @return array<string, list<string|ValidationRule|\Stringable>>
+     * @return array<string, list<string|Closure|ValidationRule|\Stringable>>
      */
     public function rules(CurrentCompany $currentCompany): array
     {
@@ -33,22 +35,12 @@ class SaveProductRequest extends FormRequest
             'sku' => ['bail', 'required', 'string', 'max:50', $uniqueSku],
             'name' => ['required', 'string', 'max:300'],
             'description' => ['present', 'nullable', 'string', 'max:300'],
-            'unit_code' => ['bail', 'required', 'string', 'regex:/^[A-Z0-9]{2,3}$/D'],
+            'unit_code' => ['bail', 'required', 'string', UnitCodes::rule()],
             'unit_price' => ['bail', 'required', ...self::AMOUNT],
             'default_tax_rate_id' => ['bail', 'required', 'string', $ownTaxRate],
             'classification_code' => ['bail', 'required', 'string', Rule::in(Product::CLASSIFICATION_CODES)],
             'track_stock' => ['required', 'boolean'],
             'reorder_level' => ['bail', 'present', 'nullable', ...self::AMOUNT],
-        ];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    public function messages(): array
-    {
-        return [
-            'unit_code.regex' => 'The unit code must be two or three capital letters or digits, for example KGM.',
         ];
     }
 

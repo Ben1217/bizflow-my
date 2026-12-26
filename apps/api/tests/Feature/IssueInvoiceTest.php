@@ -216,6 +216,20 @@ test('an exempt line needs its reason', function () {
     ($this->issue)($id)->assertUnprocessable()->assertOnlyJsonValidationErrors('lines.0.tax_rate_id');
 });
 
+test('a draft saved before unit codes were checked needs one that LHDN knows', function () {
+    $id = ($this->draft)();
+    DB::table('sales_document_lines')->update(['unit_code' => 'PCE']);
+
+    ($this->issue)($id)->assertUnprocessable()
+        ->assertJsonPath('errors', ['lines.0.unit_code' => ["Line 1: choose a unit code from LHDN's list, for example KGM."]]);
+
+    ($this->assertNothingIssued)($id);
+});
+
+test('a line does not need a unit code', function () {
+    ($this->issue)(($this->draft)(['lines' => [($this->line)(['unit_code' => null])]]))->assertOk();
+});
+
 test('a customer of the general public needs only a name', function () {
     $public = customerIn($this->company, ['is_general_public' => true]);
 

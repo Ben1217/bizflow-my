@@ -94,6 +94,8 @@ test('rejects an invalid field and saves nothing', function (string $field, mixe
     'missing unit code' => ['unit_code', ''],
     'unit in words' => ['unit_code', 'metre'],
     'unit code in small letters' => ['unit_code', 'mtr'],
+    'unit code LHDN does not have' => ['unit_code', 'PCE'],
+    'unit code as a list' => ['unit_code', ['MTR']],
     'missing price' => ['unit_price', ''],
     'price as a JSON number' => ['unit_price', 19.9],
     'negative price' => ['unit_price', '-0.0001'],

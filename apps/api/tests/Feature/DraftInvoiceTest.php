@@ -391,6 +391,7 @@ test('refuses invalid lines', function (array $changes, string $field) {
     'long description' => [['description' => str_repeat('a', 301)], 'description'],
     'unknown classification' => [['classification_code' => '046'], 'classification_code'],
     'invalid unit' => [['unit_code' => 'hour'], 'unit_code'],
+    'unit LHDN does not have' => [['unit_code' => 'PCE'], 'unit_code'],
     'tax rate as a number' => [['tax_rate_id' => 1], 'tax_rate_id'],
     'line too large to store' => [['quantity' => '99999999999', 'unit_price' => '101'], 'quantity'],
 ]);
