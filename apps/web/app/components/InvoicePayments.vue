@@ -12,11 +12,15 @@ const message = ref('')
 // Kept until a payment is recorded, so that trying again after a lost connection cannot record it twice.
 const paymentKey = ref(crypto.randomUUID())
 
+// Nobody has to pay a cancelled invoice, but money that was received for it still shows.
+const isCancelled = computed(() => invoice.status === 'cancelled')
+const canRecord = computed(() => !isCancelled.value && !invoice.cancellation?.requested_at && invoice.payment_status !== 'paid')
+
 const summary = computed(() => [
-  { label: 'Payment status', value: invoice.payment_status && paymentStatusLabel(invoice.payment_status) },
-  { label: 'Amount paid', value: `RM ${formatMoney(invoice.amount_paid ?? '')}` },
-  { label: 'Balance', value: `RM ${formatMoney(invoice.balance ?? '')}` },
-])
+  { label: 'Payment status', value: invoice.payment_status && paymentStatusLabel(invoice.payment_status), isShown: !isCancelled.value },
+  { label: 'Amount paid', value: `RM ${formatMoney(invoice.amount_paid ?? '')}`, isShown: true },
+  { label: 'Balance', value: `RM ${formatMoney(invoice.balance ?? '')}`, isShown: !isCancelled.value },
+].filter(({ isShown }) => isShown))
 
 function nameOf(payment: InvoicePayment) {
   return `the payment of RM ${formatMoney(payment.amount)} on ${formatDate(payment.paid_on)}`
@@ -58,7 +62,7 @@ function onRecorded(changed: Invoice) {
       </div>
     </dl>
     <button
-      v-if="invoice.payment_status !== 'paid'"
+      v-if="canRecord"
       type="button"
       @click="isRecording = true"
     >

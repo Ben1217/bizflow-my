@@ -12,11 +12,12 @@ use Illuminate\Support\Str;
 use SensitiveParameter;
 
 /**
- * Sends documents to LHDN, looks for them there and asks whether they are valid:
+ * Sends documents to LHDN, looks for them there, asks whether they are valid and cancels them:
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/ (read 2026-12-27)
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/ (read 2026-12-27)
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/ (read 2026-12-27)
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/08-get-document-details/ (read 2026-12-27)
+ * https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/ (read 2026-12-27)
  */
 class DocumentService
 {
@@ -37,6 +38,9 @@ class DocumentService
 
     // LHDN looked at the request and refused it. Anything else, such as a timeout, says nothing about the document.
     private const REFUSALS = [400, 403, 413, 422];
+
+    // As long as LHDN allows, and as our column.
+    private const LONGEST_REASON = 300;
 
     private const DATE_FORMAT = 'Y-m-d\TH:i:s\Z';
 
@@ -135,6 +139,44 @@ class DocumentService
             : $details;
     }
 
+    /**
+     * Only LHDN's word that it is cancelled counts as that. When in doubt, ask for its status with validation().
+     */
+    public function cancel(#[SensitiveParameter] string $token, string $documentUuid, string $reason): Cancellation
+    {
+        try {
+            $response = $this->request($token)->put(
+                ServerAddress::of('api_url').self::PATH.'/documents/state/'.rawurlencode($documentUuid).'/state',
+                ['status' => 'cancelled', 'reason' => $reason],
+            );
+        } catch (ConnectionException) {
+            return new Cancellation(CancellationKind::Unclear);
+        }
+
+        $status = $response->json('status');
+
+        return match (true) {
+            $response->successful() => new Cancellation(
+                is_string($status) && strcasecmp($status, 'cancelled') === 0 ? CancellationKind::Cancelled : CancellationKind::Unclear,
+            ),
+            $response->status() === 401 => new Cancellation(CancellationKind::TokenRefused),
+            $response->status() === 429 => new Cancellation(CancellationKind::NotTaken, retryAfter: $this->retryAfter($response)),
+            in_array($response->status(), [...self::REFUSALS, 404], true) => $this->cancelRefusal($response),
+            default => new Cancellation(CancellationKind::Unclear),
+        };
+    }
+
+    private function cancelRefusal(Response $response): Cancellation
+    {
+        return match ($response->json('error.errorCode')) {
+            'OperationPeriodOver' => new Cancellation(CancellationKind::TooLate),
+            'ActiveReferencingDocuments' => new Cancellation(CancellationKind::Referenced),
+            // LHDN also says this about a document that is cancelled already.
+            'IncorrectState' => new Cancellation(CancellationKind::Unclear),
+            default => new Cancellation(CancellationKind::Refused, $this->errors($response->json('error'))[0]['message']),
+        };
+    }
+
     private function details(#[SensitiveParameter] string $token, string $documentUuid): Validation
     {
         $response = $this->read($token, '/documents/'.rawurlencode($documentUuid).'/details');
@@ -177,7 +219,11 @@ class DocumentService
             'Submitted' => new Validation(ValidationKind::InProgress),
             'Valid' => new Validation(ValidationKind::Valid, $validatedAt, longId: $this->text($document['longId'] ?? null)),
             'Invalid' => new Validation(ValidationKind::Invalid, $validatedAt, errors: $this->stepErrors($document)),
-            'Cancelled' => new Validation(ValidationKind::Cancelled),
+            'Cancelled' => new Validation(
+                ValidationKind::Cancelled,
+                cancelledAt: $this->moment($document['cancelDateTime'] ?? null),
+                cancelReason: $this->cancelReason($document['documentStatusReason'] ?? null),
+            ),
             default => new Validation(ValidationKind::Unknown),
         };
     }
@@ -262,6 +308,11 @@ class DocumentService
         ], $inner === [] ? [$error] : $inner);
 
         return array_slice(array_values($errors), 0, self::MOST_ERRORS);
+    }
+
+    private function cancelReason(mixed $value): ?string
+    {
+        return is_string($value) && $value !== '' ? mb_substr($value, 0, self::LONGEST_REASON) : null;
     }
 
     private function text(mixed $value): ?string

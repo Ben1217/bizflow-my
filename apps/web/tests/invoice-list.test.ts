@@ -84,6 +84,7 @@ test('the tabs filter by status, keep the search and go back to the first page',
     ['Valid', `${pagePath}?status=valid&search=kedai`, 'false'],
     ['Invalid', `${pagePath}?status=invalid&search=kedai`, 'false'],
     ['Rejected', `${pagePath}?status=rejected&search=kedai`, 'false'],
+    ['Cancelled', `${pagePath}?status=cancelled&search=kedai`, 'false'],
   ])
   const next = page.get('[aria-label="Pages"]').findAll('a').at(-1)
   expect(next?.attributes('href')).toBe(`${pagePath}?status=draft&search=kedai&page=3`)
@@ -92,7 +93,7 @@ test('the tabs filter by status, keep the search and go back to the first page',
 test('marks "All" when there is no status in the address', async () => {
   const page = await mountPage()
 
-  expect(tabs(page).map(tab => tab.attributes('aria-current'))).toEqual(['page', ...Array(7).fill('false')])
+  expect(tabs(page).map(tab => tab.attributes('aria-current'))).toEqual(['page', ...Array(8).fill('false')])
 })
 
 test.each([
@@ -105,7 +106,7 @@ test.each([
   const page = await mountPage(query)
 
   expect(page.text()).toContain(message)
-  expect(tabs(page)).toHaveLength(8)
+  expect(tabs(page)).toHaveLength(9)
 })
 
 test('offers another try when the list could not be loaded', async () => {

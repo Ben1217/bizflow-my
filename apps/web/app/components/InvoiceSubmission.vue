@@ -54,7 +54,7 @@ const resultText = computed(() => {
   }
 })
 
-const isWithLhdn = computed(() => ['submitted', 'valid', 'invalid'].includes(invoice.status))
+const isWithLhdn = computed(() => ['submitted', 'valid', 'invalid', 'cancelled'].includes(invoice.status))
 
 async function show(changed: Invoice, text: string) {
   emit('updated', changed)
@@ -78,7 +78,8 @@ async function askLhdn() {
   const response = await request<{ data: Invoice }>(`${invoiceUrl}/check`, 'POST', undefined, { action: 'checked' })
   if (response?.body) {
     const { data } = response.body
-    await show(data, data.status === invoice.status ? 'There is no result yet.' : 'The status has changed.')
+    const sameText = data.status === 'valid' ? 'LHDN still says that this invoice is valid.' : 'There is no result yet.'
+    await show(data, data.status === invoice.status ? sameText : 'The status has changed.')
   }
 }
 
@@ -137,6 +138,9 @@ async function check() {
           LHDN gave no link to this invoice, so the PDF has no QR code.
         </p>
       </template>
+      <p v-else-if="invoice.status === 'cancelled'">
+        This invoice is cancelled, so it does not count as an e-Invoice.
+      </p>
       <template v-else-if="invoice.status === 'invalid'">
         <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again:</p>
         <InvoiceSubmissionErrors :errors="submission.errors" />
@@ -158,20 +162,24 @@ async function check() {
         >
           MyInvois connection
         </NuxtLink>
-        <div
-          v-if="submission.is_connected"
-          class="actions"
-        >
-          <button
-            type="button"
-            :disabled="isPending"
-            @click="askLhdn"
-          >
-            Check with LHDN
-          </button>
-        </div>
       </template>
-      <p class="document-id">
+      <!-- A valid invoice too, because somebody can cancel it on LHDN's website. -->
+      <div
+        v-if="submission.is_connected && ['submitted', 'valid'].includes(invoice.status)"
+        class="actions"
+      >
+        <button
+          type="button"
+          :disabled="isPending"
+          @click="askLhdn"
+        >
+          Check with LHDN
+        </button>
+      </div>
+      <p
+        v-if="submission.uuid"
+        class="document-id"
+      >
         LHDN document ID: {{ submission.uuid }}
       </p>
     </template>

@@ -16,7 +16,7 @@ use RuntimeException;
 /**
  * Prints an issued invoice. It only reads the invoice, its lines and its snapshots, and never the company, customer or
  * products as they are now. So the same invoice always gives the same pages, except that it gets the QR code once LHDN
- * finds it valid.
+ * finds it valid, and loses it and says so when it is cancelled.
  */
 class InvoicePdf
 {

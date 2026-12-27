@@ -32,6 +32,7 @@ class CheckValidation
     public function __construct(
         private readonly AccessTokens $accessTokens,
         private readonly DocumentService $documentService,
+        private readonly FinishCancellation $finishCancellation,
     ) {}
 
     /**
@@ -77,7 +78,7 @@ class CheckValidation
         return match ($validation->kind) {
             ValidationKind::Valid => $this->decide($submission, DocumentStatus::Valid, $validation),
             ValidationKind::Invalid => $this->decide($submission, DocumentStatus::Invalid, $validation),
-            ValidationKind::Cancelled => $this->stop($submission, SubmissionProblem::Cancelled),
+            ValidationKind::Cancelled => $this->finishCancelled($submission, $validation),
             ValidationKind::InProgress => $this->askLater($submission, null, $attempt),
             ValidationKind::InvalidWithoutReasons => $this->askLater($submission, SubmissionProblem::ReasonsMissing, $attempt, $validation->retryAfter),
             ValidationKind::TokenRefused, ValidationKind::Unknown => $this->askLater($submission, SubmissionProblem::Unavailable, $attempt, $validation->retryAfter),
@@ -119,6 +120,18 @@ class CheckValidation
             $invoice->forceFill(['status' => $status])->save();
             AuditLog::ofInvoice($status->value, $invoice, user: null);
         });
+
+        return null;
+    }
+
+    /**
+     * Somebody cancelled it on LHDN's website, before the app knew that it was valid.
+     */
+    private function finishCancelled(MyInvoisSubmission $submission, Validation $validation): null
+    {
+        $this->finishCancellation->handle(
+            $submission->sales_document_id, $validation->cancelReason, $validation->cancelledAt ?? now(), user: null,
+        );
 
         return null;
     }

@@ -26,6 +26,9 @@ class RequestSubmission
             if ($invoice->status === DocumentStatus::Draft) {
                 throw CannotSendException::draft();
             }
+            if ($invoice->status === DocumentStatus::Cancelled) {
+                throw CannotSendException::cancelled();
+            }
             if ($invoice->status->isWithLhdn()) {
                 return $invoice;
             }

@@ -217,12 +217,17 @@ test('asks for the document itself when the ID of the submission is unknown', fu
     expect(($this->status)())->toBe('valid')->and(($this->row)()->long_id)->toBe('LONG1')->and(($this->asked)(RESULT_URL))->toBe(0);
 });
 
-test('an invoice that was cancelled at LHDN stays submitted, and says so', function () {
-    $this->result = ($this->answer)([...VALID, 'status' => 'Cancelled']);
+test('an invoice that was cancelled at LHDN before the app knew its result is cancelled here too', function () {
+    $this->result = ($this->answer)([...VALID, 'status' => 'Cancelled', 'cancelDateTime' => '2026-12-27T02:00:04Z', 'documentStatusReason' => 'Wrong buyer']);
 
     ($this->work)()->assertNotReleased();
 
-    expect(($this->status)())->toBe('submitted')->and(($this->shown)())->toMatchArray(['problem' => 'cancelled', 'retry_at' => null]);
+    expect(($this->status)())->toBe('cancelled')
+        ->and(($this->shown)())->toMatchArray(['problem' => null, 'retry_at' => null])
+        ->and($this->getJson($this->url)->json('data.cancellation'))->toMatchArray([
+            'cancelled_at' => '2026-12-27T02:00:04.000000Z', 'reason' => 'Wrong buyer',
+        ]);
+    $this->assertDatabaseHas('audit_logs', ['action' => 'cancelled', 'subject_id' => $this->invoice->id, 'user_id' => null]);
 });
 
 test('logs in again when LHDN no longer accepts the token', function () {
@@ -319,9 +324,17 @@ test('the button asks LHDN at once', function () {
 
     ($this->check)()->assertOk()->assertJsonPath('data.status', 'valid')->assertJsonPath('data.lhdn.problem', null);
 
-    // LHDN is not asked about an invoice whose result is known.
+    // Asked again, because somebody may have cancelled it on LHDN's website meanwhile.
     ($this->check)()->assertOk()->assertJsonPath('data.status', 'valid');
-    expect(($this->asked)(RESULT_URL))->toBe(1);
+    expect(($this->asked)(RESULT_URL))->toBe(2);
+});
+
+test('the button asks nothing about an invalid invoice, because that is final', function () {
+    DB::table('sales_documents')->where('id', $this->invoice->id)->update(['status' => 'invalid']);
+
+    ($this->check)()->assertOk()->assertJsonPath('data.status', 'invalid');
+
+    expect(($this->asked)(RESULT_URL))->toBe(0);
 });
 
 test('the button makes the app ask again by itself while there is no result', function () {

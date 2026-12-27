@@ -4,8 +4,10 @@
 
 $isLogin = str_ends_with((string) $_SERVER['REQUEST_URI'], '/connect/token');
 $isCheck = $_SERVER['REQUEST_METHOD'] === 'GET';
+$isCancel = $_SERVER['REQUEST_METHOD'] === 'PUT';
 $call = match (true) {
     $isLogin => "login\n",
+    $isCancel => "cancel\n",
     $isCheck => "check\n",
     default => "submit\n",
 };
@@ -15,9 +17,13 @@ header('Content-Type: application/json');
 
 if ($isLogin) {
     echo json_encode(['access_token' => 'token-'.bin2hex(random_bytes(8)), 'token_type' => 'Bearer', 'expires_in' => 3600]);
+} elseif ($isCancel) {
+    echo json_encode(['status' => 'Cancelled']);
 } elseif ($isCheck) {
     $submissionUid = basename((string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH));
-    echo json_encode(['overallStatus' => 'valid', 'documentSummary' => [['uuid' => "DOCUMENT-{$submissionUid}", 'status' => 'Valid']]]);
+    // A test chooses the result with the ID.
+    $status = str_starts_with($submissionUid, 'CANCELLED') ? 'Cancelled' : 'Valid';
+    echo json_encode(['overallStatus' => 'valid', 'documentSummary' => [['uuid' => "DOCUMENT-{$submissionUid}", 'status' => $status]]]);
 } else {
     $documents = json_decode((string) file_get_contents('php://input'), true)['documents'];
     http_response_code(202);

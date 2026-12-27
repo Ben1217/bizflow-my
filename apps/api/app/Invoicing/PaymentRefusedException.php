@@ -21,6 +21,11 @@ class PaymentRefusedException extends RuntimeException
         return new self('not_issued', 'This invoice is still a draft. Issue it before you record a payment.');
     }
 
+    public static function cancelled(): self
+    {
+        return new self('cancelled', 'This invoice is cancelled, or LHDN was asked to cancel it, so it cannot be paid.');
+    }
+
     public static function keyUsed(): self
     {
         return new self(

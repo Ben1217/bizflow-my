@@ -230,3 +230,65 @@ test('checks whether a TIN belongs to an ID', async () => {
   assert.equal(busy.status, 429)
   assert.equal(busy.headers.get('Retry-After'), '120')
 })
+
+const cancel = ({ headers, uuid }, body = { status: 'cancelled', reason: 'Wrong buyer' }, url = baseUrl) => fetch(`${url}/api/v1.0/documents/state/${uuid}/state`, {
+  method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+})
+
+test('cancels a valid document once, and closes its public page', async () => {
+  const document = await submitted('shop', 'INV-000020')
+  assert.equal((await (await cancel(document)).json()).error.errorCode, 'IncorrectState')
+  await validated()
+  const [{ longId }] = (await document.result()).documentSummary
+
+  const response = await cancel(document)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { uuid: document.uuid, status: 'Cancelled', error: null })
+
+  const [summary] = (await document.result()).documentSummary
+  assert.equal(summary.status, 'Cancelled')
+  assert.equal(summary.longId, null)
+  assert.equal(summary.documentStatusReason, 'Wrong buyer')
+  assert.match(summary.cancelDateTime, /^\d{4}-.*Z$/)
+  assert.equal((await fetch(`${baseUrl}/${document.uuid}/share/${longId}`)).status, 404)
+
+  const again = await cancel(document)
+  assert.equal(again.status, 400)
+  assert.equal((await again.json()).error.errorCode, 'IncorrectState')
+})
+
+test('refuses to cancel without a good reason, or for somebody else', async () => {
+  const document = await submitted('shop', 'INV-000021')
+  await validated()
+
+  for (const body of [{}, { status: 'cancelled' }, { status: 'cancelled', reason: ' ' }, { status: 'cancelled', reason: 'x'.repeat(301) }, { status: 'rejected', reason: 'x' }]) {
+    assert.equal((await cancel(document, body)).status, 400)
+  }
+  assert.equal((await cancel({ ...document, headers: await login('other-shop') })).status, 404)
+  assert.equal((await cancel({ ...document, headers: {} })).status, 401)
+  assert.equal((await document.result()).documentSummary[0].status, 'Valid')
+})
+
+test('the clients that stand for it cannot cancel, or never get the answer', async () => {
+  const late = await submitted('cancel-too-late', 'INV-000022')
+  const referenced = await submitted('cancel-refused', 'INV-000023')
+  const lost = await submitted('cancel-lost-answer', 'INV-000024')
+  await validated()
+
+  assert.equal((await (await cancel(late)).json()).error.errorCode, 'OperationPeriodOver')
+  assert.equal((await (await cancel(referenced)).json()).error.errorCode, 'ActiveReferencingDocuments')
+  await assert.rejects(cancel(lost))
+  assert.equal((await lost.result()).documentSummary[0].status, 'Cancelled')
+})
+
+test('nobody can cancel after the time is over', async (context) => {
+  const strict = createFakeMyInvois({ validationMs: 0, cancelWindowMs: -1 })
+  await new Promise(resolve => strict.listen(0, '127.0.0.1', resolve))
+  context.after(() => strict.close())
+  const url = `http://127.0.0.1:${strict.address().port}`
+  const headers = await login('shop')
+  const response = await fetch(`${url}/api/v1.0/documentsubmissions`, { method: 'POST', headers, body: submissionOf('INV-000025') })
+  const { acceptedDocuments: [{ uuid }] } = await response.json()
+
+  assert.equal((await (await cancel({ headers, uuid }, undefined, url)).json()).error.errorCode, 'OperationPeriodOver')
+})

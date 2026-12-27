@@ -12,6 +12,8 @@ enum StockReason: string
     case Receipt = 'receipt';
     // Only issuing an invoice uses it, see AdjustStockRequest.
     case Sale = 'sale';
+    // Only cancelling an invoice uses it, to give back its sale.
+    case SaleCancelled = 'sale_cancelled';
 
     /**
      * What to add to the stock, or take away when negative.
@@ -21,7 +23,7 @@ enum StockReason: string
     public function change(Number $entered, Number $level): Number
     {
         return match ($this) {
-            self::OpeningBalance, self::Receipt => $entered,
+            self::OpeningBalance, self::Receipt, self::SaleCancelled => $entered,
             self::Damage, self::Sale => $entered->mul(-1),
             self::Stocktake => $entered->sub($level),
         };

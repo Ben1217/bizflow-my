@@ -309,6 +309,23 @@ test('the same invoice gets the QR code when LHDN finds it valid', function () {
     expect(qrCodesIn(($this->download)($invoice->id)))->toHaveCount(1);
 });
 
+test('a cancelled invoice says so, with the time in Malaysian time, and has no QR code', function () {
+    $invoice = validIn($this->company);
+    expect(pdfPages(($this->download)($invoice->id))[0])->not->toContain('CANCELLED');
+    currentCompany()->runFor($this->company, fn () => $invoice->forceFill([
+        'status' => 'cancelled', 'cancelled_at' => '2026-12-27 17:30:00', 'cancel_reason' => 'Secret of Ali',
+    ])->save());
+
+    $response = ($this->download)($invoice->id);
+
+    expect(pdfPages($response)[0])
+        ->toContain('CANCELLED')
+        ->toContain('Cancelledon28Dec2026,1:30am')
+        ->not->toContain('LHDN')
+        ->not->toContain('SecretofAli')
+        ->and(qrCodesIn($response))->toBe([]);
+});
+
 test('the PDF uses the result that LHDN gave after the invoice was read', function () {
     $pdf = currentCompany()->runFor($this->company, function (): string {
         // As it was read before LHDN answered.

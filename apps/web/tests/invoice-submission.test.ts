@@ -99,7 +99,7 @@ test.each(['2026-12-27T02:00:03.000000Z', null])('a valid invoice says so, valid
   expect(section(page).text()).toContain('LHDN confirmed that this invoice is valid')
   expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
   expect(section(page).text()).not.toContain('Invalid Date')
-  expect(names(page)).toEqual([])
+  expect(names(page)).toEqual(['Check with LHDN'])
 })
 
 test('a valid invoice links to its public page at LHDN, in a new tab that learns nothing about this page', async () => {
@@ -160,6 +160,27 @@ test('asks LHDN for the result, and shows it', async () => {
   expect(section(page).get('[role="status"]').text()).toBe('The status has changed.')
   expect(document.activeElement?.id).toBe('lhdn-heading')
   expect(handlers.send).not.toHaveBeenCalled()
+})
+
+test('a valid invoice can be checked again, because it may be cancelled at LHDN', async () => {
+  const page = await openPage(validInvoice())
+  handlers.check.mockReturnValue({ data: validInvoice() })
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).get('[role="status"]').text()).toBe('LHDN still says that this invoice is valid.'))
+
+  handlers.check.mockReturnValue({ data: submittedWith({}, 'cancelled') })
+  await buttons(page)[0]!.trigger('click')
+
+  await vi.waitFor(() => expect(section(page).text()).toContain('This invoice is cancelled'))
+  expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
+  expect(names(page)).toEqual([])
+})
+
+test('a cancelled invoice that LHDN never had shows no document ID, and cannot be sent', async () => {
+  const page = await openPage(invoiceWith('cancelled'))
+
+  expect(section(page).text()).not.toContain('document ID')
+  expect(names(page)).toEqual([])
 })
 
 test('says why LHDN could not be asked', async () => {

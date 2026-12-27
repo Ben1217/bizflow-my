@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Enums\DocumentStatus;
+use App\Enums\PaymentStatus;
 use App\Invoicing\TaxSubtotal;
 use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
@@ -52,8 +53,8 @@ class InvoiceResource extends JsonResource
             'total_including_tax' => $this->total_including_tax,
             'rounding' => $this->rounding,
             'total_payable' => $this->total_payable,
-            // Only an issued invoice can be paid and sent to LHDN.
-            ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [...$this->paymentDetails(), 'lhdn' => $this->submission()]),
+            // Only an issued invoice can be paid, sent to LHDN and cancelled.
+            ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [...$this->paymentDetails(), 'lhdn' => $this->submission(), 'cancellation' => $this->cancellation()]),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
@@ -67,10 +68,25 @@ class InvoiceResource extends JsonResource
         $balance = $this->balance();
 
         return [
-            'payment_status' => $balance->status(),
+            // Nobody has to pay a cancelled invoice.
+            'payment_status' => $this->when($this->status !== DocumentStatus::Cancelled, fn (): PaymentStatus => $balance->status()),
             'amount_paid' => (string) $balance->amountPaid,
             'balance' => (string) $balance->balance,
             'payments' => PaymentResource::collection($this->payments),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function cancellation(): array
+    {
+        return [
+            'until' => $this->cancellableUntil(),
+            'is_too_late' => $this->isTooLateToCancel(),
+            'requested_at' => $this->cancel_requested_at,
+            'cancelled_at' => $this->cancelled_at,
+            'reason' => $this->cancel_reason,
         ];
     }
 

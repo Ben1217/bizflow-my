@@ -11,6 +11,8 @@ use LogicException;
 
 /**
  * One change of stock. Only the ChangeStock action may add them.
+ *
+ * @property numeric-string $quantity
  */
 class StockMovement extends Model
 {

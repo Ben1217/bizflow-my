@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\CancelInvoice;
 use App\Actions\IssueInvoice;
 use App\Actions\RequestSubmission;
 use App\Actions\RequestValidation;
 use App\Enums\DocumentStatus;
+use App\Http\Requests\CancelInvoiceRequest;
 use App\Http\Requests\IssueInvoiceRequest;
 use App\Http\Requests\SaveInvoiceRequest;
 use App\Http\Resources\InvoiceListResource;
@@ -108,6 +110,15 @@ class InvoiceController extends Controller
     public function check(Company $company, SalesDocument $invoice, RequestValidation $requestValidation): InvoiceResource
     {
         return new InvoiceResource($requestValidation->handle($invoice));
+    }
+
+    #[Authorize('cancel', 'invoice')]
+    public function cancel(CancelInvoiceRequest $request, Company $company, SalesDocument $invoice, CancelInvoice $cancelInvoice): InvoiceResource
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return new InvoiceResource($cancelInvoice->handle($invoice, $request->validated('reason'), $user));
     }
 
     #[Authorize('delete', 'invoice')]
