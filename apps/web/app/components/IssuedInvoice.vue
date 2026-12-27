@@ -20,6 +20,18 @@ const details = computed(() => [
   { label: 'Payment terms', value: invoice.payment_terms },
 ])
 
+// With these, LHDN already said that the invoice will not become valid.
+const FINAL_PROBLEMS = ['cancelled', 'reasons_missing']
+
+const qrCodeHint = computed(() => {
+  const { status, lhdn } = invoice
+  if (lhdn?.validation_link) {
+    return 'The PDF has LHDN’s QR code.'
+  }
+  const isWaiting = ['queued', 'submitted'].includes(status) && lhdn?.is_connected && !FINAL_PROBLEMS.includes(lhdn.problem ?? '')
+  return isWaiting ? 'The PDF gets LHDN’s QR code once LHDN finds the invoice valid. Download it again then.' : ''
+})
+
 onMounted(() => {
   if (takesFocus) {
     container.value?.focus()
@@ -54,6 +66,9 @@ onMounted(() => {
         Duplicate
       </button>
     </div>
+    <p v-if="qrCodeHint">
+      {{ qrCodeHint }}
+    </p>
     <dl class="details">
       <div
         v-for="{ label, value } in details"

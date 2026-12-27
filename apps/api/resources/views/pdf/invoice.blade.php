@@ -1,4 +1,5 @@
 @use('App\Invoicing\PrintedNumber')
+@use('App\Models\SalesDocument')
 {{-- Printed by App\Invoicing\InvoicePdf, with the CSS that Dompdf knows: no grid or flex, and tables for columns.
      Text of the user is never bold, because the font for Chinese has no bold. --}}
 <!DOCTYPE html>
@@ -21,6 +22,10 @@
         .top .facts th { width: 24%; }
         .top .facts td { width: 76%; }
         .qr { width: 20%; height: 32mm; }
+        /* The white border is a part of the image. Without it the code is still wider than 32 mm. */
+        .with-qr .main { width: 77%; }
+        .with-qr .qr { width: 23%; text-align: right; }
+        .qr img { width: 40mm; height: 40mm; }
         .parties { margin-bottom: 6mm; }
         .parties td { width: 48%; }
         .parties .gap { width: 4%; }
@@ -45,7 +50,7 @@
     </style>
 </head>
 <body>
-<table class="top">
+<table class="top {{ $qrCode ? 'with-qr' : '' }}">
     <tr>
         <td class="main">
             <h1>Invoice</h1>
@@ -58,10 +63,16 @@
                 @if ($invoice->payment_terms)
                     <tr><th>Payment terms</th><td>{{ $invoice->payment_terms }}</td></tr>
                 @endif
+                @if ($validSubmission)
+                    <tr><th>LHDN document ID</th><td>{{ $validSubmission->document_uuid }}</td></tr>
+                    @if ($validSubmission->validated_at)
+                        <tr><th>Validated by LHDN</th><td>{{ $validSubmission->validated_at->timezone(SalesDocument::TIME_ZONE)->format('j M Y, g:i a') }}</td></tr>
+                    @endif
+                @endif
             </table>
         </td>
-        {{-- Kept free for the QR code of LHDN, which M3 adds. --}}
-        <td class="qr"></td>
+        {{-- Empty until LHDN finds the invoice valid. --}}
+        <td class="qr">@if ($qrCode)<img src="{{ $qrCode }}" alt="QR code of this invoice at LHDN">@endif</td>
     </tr>
 </table>
 

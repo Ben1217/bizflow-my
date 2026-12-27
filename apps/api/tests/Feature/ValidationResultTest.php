@@ -107,6 +107,7 @@ test('a valid invoice keeps the time and the long ID', function () {
         ])
         ->and(($this->shown)())->toMatchArray([
             'uuid' => 'DOCUMENT1', 'submitted_at' => '2026-12-27T02:00:00.000000Z', 'validated_at' => '2026-12-27T02:00:03.000000Z', 'errors' => [],
+            'validation_link' => 'https://portal.myinvois.test/DOCUMENT1/share/LONG1',
         ])
         ->and(($this->asked)(REASONS_URL))->toBe(0);
     Http::assertSent(fn (Request $request): bool => $request->url() === RESULT_URL && $request->hasHeader('Authorization', 'Bearer the-token'));

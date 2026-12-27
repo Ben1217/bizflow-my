@@ -5,6 +5,7 @@
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/08-get-document-details/
+// https://sdk.myinvois.hasil.gov.my/faq/ (the link of the QR code)
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
@@ -225,11 +226,39 @@ function handleTin(tin, url, response, client) {
   return response.end()
 }
 
+const HTML_CHARACTERS = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }
+const escapeHtml = text => String(text).replace(/[&<>"']/g, character => HTML_CHARACTERS[character])
+
+function sendPage(response, status, title, text) {
+  response.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': 'default-src \'none\'',
+  })
+  response.end(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title></head>
+<body><h1>${title}</h1><p>This is the fake server for development, and not LHDN.</p><p>${text}</p></body>
+</html>`)
+}
+
+/** Anyone may open it without a login, as on the website of LHDN. Only a valid document has a long ID. */
+function handlePublicPage([, uuid, longId], response, store) {
+  const document = store.documents.filter(item => item.uuid === uuid)
+    .map(item => viewOf(item, store.validationMs))
+    .find(item => item.status === 'Valid' && item.longId === longId)
+  return document
+    ? sendPage(response, 200, 'Fake MyInvois document', `Invoice ${escapeHtml(document.internalId)}: ${document.status}`)
+    : sendPage(response, 404, 'Document not found', 'It forgets its documents when it restarts.')
+}
+
 async function handle(request, response, store) {
   const url = new URL(request.url, 'http://localhost')
   const route = `${request.method} ${url.pathname.replace(/\/$/, '')}`
   if (route === 'POST /connect/token') {
     return handleToken(request, response)
+  }
+  const publicPage = route.match(/^GET \/(\w+)\/share\/(\w+)$/)
+  if (publicPage) {
+    return handlePublicPage(publicPage, response, store)
   }
   const submissionUid = route.match(/^GET \/api\/v1\.0\/documentsubmissions\/(\w+)$/)?.[1]
   const detailsOf = route.match(/^GET \/api\/v1\.0\/documents\/(\w+)\/details$/)?.[1]

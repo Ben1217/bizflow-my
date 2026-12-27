@@ -2,8 +2,10 @@
 
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
+use App\Invoicing\InvoicePdf;
 use App\Models\Company;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -261,6 +263,80 @@ test('text of the user is printed and never read as HTML', function () {
 
     expect(mb_substr_count(implode('', pdfPages(($this->download)($id))), withoutSpaces($evil)))->toBe(3);
 });
+
+/**
+ * Where each QR code is drawn: the page, and its width in millimetres with the white border.
+ *
+ * @return list<array{page: int, width: float}>
+ */
+function qrCodesIn(TestResponse $response): array
+{
+    $found = [];
+    foreach (array_values((new Parser)->parseContent((string) $response->getContent())->getPages()) as $index => $page) {
+        // The scale of the image, and then its own size, turned upside down. Nothing else on the invoice is an image.
+        preg_match_all('/([\d.]+) 0\.000 0\.000 \1 [\d.]+ [\d.]+ cm\s+1\.000 0\.000 0\.000 -1\.000 0\.000 ([\d.]+) cm/', $page->get('Contents')->getContent(), $matches, PREG_SET_ORDER);
+        foreach ($matches as [, $scale, $size]) {
+            $found[] = ['page' => $index + 1, 'width' => (float) $scale * (float) $size * 25.4 / 72];
+        }
+    }
+
+    return $found;
+}
+
+test('a valid invoice shows the QR code, the ID and the time of LHDN in Malaysian time', function () {
+    $response = ($this->download)(validIn($this->company)->id);
+
+    expect(pdfPages($response)[0])
+        ->toContain('LHDNdocumentIDDOCUMENT1')
+        // 17:30 in UTC, so already the next day.
+        ->toContain('ValidatedbyLHDN27Dec2026,1:30am')
+        ->and(qrCodesIn($response))->toHaveCount(1)
+        // So that the code itself stays over 32 mm without its white border.
+        ->and(qrCodesIn($response)[0]['width'])->toBeGreaterThan(39.5)->toBeLessThan(40.5);
+});
+
+test('the same invoice gets the QR code when LHDN finds it valid', function () {
+    $invoice = validIn($this->company);
+    $setStatus = fn (string $status) => currentCompany()->runFor($this->company, fn () => $invoice->forceFill(['status' => $status])->save());
+
+    foreach (['queued', 'needs_reconciliation', 'submitted', 'invalid', 'rejected'] as $status) {
+        $setStatus($status);
+        $response = ($this->download)($invoice->id);
+        expect(pdfPages($response)[0])->not->toContain('LHDN')->and(qrCodesIn($response))->toBe([]);
+    }
+
+    $setStatus('valid');
+    expect(qrCodesIn(($this->download)($invoice->id)))->toHaveCount(1);
+});
+
+test('the PDF uses the result that LHDN gave after the invoice was read', function () {
+    $pdf = currentCompany()->runFor($this->company, function (): string {
+        // As it was read before LHDN answered.
+        $invoice = validIn($this->company)->setRelation('submissions', new Collection)->forceFill(['status' => 'submitted'])->syncOriginal();
+
+        return app(InvoicePdf::class)->render($invoice);
+    });
+
+    expect((new Parser)->parseContent($pdf)->getText())->toContain('LHDN document ID');
+});
+
+test('a valid invoice prints without what LHDN left out', function () {
+    $response = ($this->download)(validIn($this->company, ['long_id' => null, 'validated_at' => null])->id);
+
+    expect(pdfPages($response)[0])->toContain('LHDNdocumentIDDOCUMENT1')->not->toContain('ValidatedbyLHDN')
+        ->and(qrCodesIn($response))->toBe([]);
+});
+
+test('a long valid invoice has one QR code, on the first page, and whole totals', function (int $count) {
+    $invoice = validIn($this->company, ['long_id' => str_repeat('L', 255)], ['lines' => array_fill(0, $count, ($this->line)()), 'round_to_five_sen' => true]);
+
+    $response = ($this->download)($invoice->id);
+
+    $withTotals = array_filter(pdfPages($response), fn (string $page): bool => str_contains($page, 'Totalpayable'));
+    expect(array_column(qrCodesIn($response), 'page'))->toBe([1])
+        ->and($withTotals)->toHaveCount(1)
+        ->and(reset($withTotals))->toContain('Taxbytype')->toContain('Totalexcludingtax')->toContain('Rounding');
+})->with([...range(12, 26, 2), 100]);
 
 test('a draft has no PDF', function () {
     ($this->download)(draftIn($this->company)->id)

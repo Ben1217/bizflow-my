@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\SubmissionStatus;
 use App\Models\SalesDocument;
+use App\MyInvois\ValidationLink;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -31,6 +32,7 @@ class SubmissionResource extends JsonResource
             'uuid' => $submission?->document_uuid,
             'submitted_at' => $submission?->status === SubmissionStatus::Accepted ? $submission->answered_at : null,
             'validated_at' => $submission?->validated_at,
+            'validation_link' => ValidationLink::of($this->resource),
             'errors' => $submission->errors ?? [],
             'problem' => $submission?->problem,
             'retry_at' => $submission?->retry_at,

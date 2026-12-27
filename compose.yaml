@@ -26,6 +26,8 @@ services:
     environment:
       MYINVOIS_IDENTITY_URL: http://fake-myinvois:8000
       MYINVOIS_API_URL: http://fake-myinvois:8000
+      # The browser opens this one, so it is the port on this computer.
+      MYINVOIS_PORTAL_URL: http://localhost:8090
     depends_on:
       mysql:
         condition: service_healthy
@@ -62,7 +64,7 @@ services:
       - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
-  # Fake LHDN MyInvois server: login, TIN check, submit, search and results. The details for its mistakes are in server.mjs.
+  # Fake LHDN MyInvois server: login, TIN check, submit, search, results and public pages. The details for its mistakes are in server.mjs.
   fake-myinvois:
     image: node:22-alpine
     working_dir: /app

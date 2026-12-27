@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Enums\SubmissionStatus;
 use App\Invoicing\DraftConflictException;
 use App\Invoicing\InvoiceBalance;
 use App\Invoicing\TaxSubtotal;
@@ -54,7 +55,7 @@ class SalesDocument extends Model
     private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at'];
 
     // The server clock is in UTC, which is still on the day before during the Malaysian morning.
-    private const TIME_ZONE = 'Asia/Kuala_Lumpur';
+    public const TIME_ZONE = 'Asia/Kuala_Lumpur';
 
     protected $attributes = [
         'type' => DocumentType::Invoice->value,
@@ -152,6 +153,16 @@ class SalesDocument extends Model
     public function submissions(): HasMany
     {
         return $this->hasMany(MyInvoisSubmission::class)->orderByDesc('id');
+    }
+
+    /**
+     * What LHDN confirmed, or null unless the invoice is valid now.
+     */
+    public function validSubmission(): ?MyInvoisSubmission
+    {
+        return $this->status === DocumentStatus::Valid
+            ? $this->submissions->firstWhere('status', SubmissionStatus::Accepted)
+            : null;
     }
 
     /**

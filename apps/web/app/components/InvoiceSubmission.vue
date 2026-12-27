@@ -120,11 +120,23 @@ async function check() {
     </p>
 
     <template v-if="isWithLhdn">
-      <p v-if="invoice.status === 'valid'">
-        LHDN confirmed that this invoice is valid<template v-if="submission.validated_at">
-          on {{ formatDateTime(submission.validated_at) }}
-        </template>.
-      </p>
+      <template v-if="invoice.status === 'valid'">
+        <p>
+          LHDN confirmed that this invoice is valid<template v-if="submission.validated_at">
+            on {{ formatDateTime(submission.validated_at) }}
+          </template>.
+        </p>
+        <a
+          v-if="submission.validation_link"
+          :href="submission.validation_link"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link"
+        >View on LHDN’s website (opens in a new tab)</a>
+        <p v-else>
+          LHDN gave no link to this invoice, so the PDF has no QR code.
+        </p>
+      </template>
       <template v-else-if="invoice.status === 'invalid'">
         <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again:</p>
         <InvoiceSubmissionErrors :errors="submission.errors" />

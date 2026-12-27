@@ -33,6 +33,8 @@ export interface InvoiceSubmission {
   uuid: string | null
   submitted_at: string | null
   validated_at: string | null
+  // The public page at LHDN, only for a valid invoice.
+  validation_link: string | null
   errors: { code: string | null, message: string }[]
   // Why it is not sent yet, or why the result is not known.
   problem: 'login_refused' | 'unavailable' | 'not_found' | 'reasons_missing' | 'cancelled' | 'unexpected' | null

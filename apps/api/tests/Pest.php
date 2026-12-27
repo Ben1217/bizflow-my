@@ -5,6 +5,7 @@ use App\Enums\CompanyRole;
 use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\MyInvoisSubmission;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\SalesDocument;
@@ -158,6 +159,27 @@ function issuedIn(Company $company, string $price = '100', array $changes = []):
         ], $user);
 
         return app(IssueInvoice::class)->handle($draft, $draft->version, "issue-{$draft->id}", $user);
+    });
+}
+
+/**
+ * An issued invoice that LHDN found valid.
+ *
+ * @param  array<string, mixed>  $submission
+ * @param  array<string, mixed>  $changes
+ */
+function validIn(Company $company, array $submission = [], array $changes = []): SalesDocument
+{
+    $invoice = issuedIn($company, changes: $changes);
+
+    return currentCompany()->runFor($company, function () use ($invoice, $submission): SalesDocument {
+        (new MyInvoisSubmission)->forceFill([
+            'sales_document_id' => $invoice->id, 'status' => 'accepted', 'issued_at' => now(), 'answered_at' => now(),
+            'document_uuid' => 'DOCUMENT1', 'long_id' => 'LONG1', 'validated_at' => '2026-12-26 17:30:00', ...$submission,
+        ])->save();
+        $invoice->forceFill(['status' => 'valid'])->save();
+
+        return $invoice;
     });
 }
 
