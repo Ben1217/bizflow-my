@@ -163,6 +163,34 @@ test('the clients that stand for it get an invalid document with reasons, or nev
   assert.equal((await endless.result()).documentSummary[0].status, 'Submitted')
 })
 
+test('anyone can open the public page of a valid document, and only with its long ID', async () => {
+  const { uuid, result } = await submitted('shop', '<b>INV</b>&"1')
+  const open = path => fetch(`${baseUrl}${path}`)
+  await validated()
+  const [{ longId }] = (await result()).documentSummary
+
+  const page = await open(`/${uuid}/share/${longId}`)
+  const html = await page.text()
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('Content-Type'), /^text\/html/)
+  assert.match(html, /fake server/)
+  assert.match(html, /&lt;b&gt;INV&lt;\/b&gt;&amp;&quot;1/)
+  assert.doesNotMatch(html, /<b>INV/)
+  assert.match(html, /Valid/)
+
+  for (const path of [`/${uuid}/share/WRONG`, `/WRONG/share/${longId}`, `/${uuid}/share/null`, `/${uuid}/share`, `/${uuid}`]) {
+    assert.equal((await open(path)).status, 404)
+  }
+})
+
+test('a document that is not valid has no public page', async () => {
+  const { uuid, result } = await submitted('invalid-all', 'INV-000011')
+  await validated()
+
+  assert.equal((await result()).documentSummary[0].longId, null)
+  assert.equal((await fetch(`${baseUrl}/${uuid}/share/null`)).status, 404)
+})
+
 test('nobody else can read a document, and an unknown one is not found', async () => {
   const { headers, submissionUid, uuid } = await submitted('shop', 'INV-000008')
   const other = await login('other-shop')

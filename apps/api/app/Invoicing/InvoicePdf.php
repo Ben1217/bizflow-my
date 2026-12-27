@@ -3,6 +3,7 @@
 namespace App\Invoicing;
 
 use App\Models\SalesDocument;
+use App\MyInvois\ValidationLink;
 use Dompdf\Canvas;
 use Dompdf\Dompdf;
 use Dompdf\FontMetrics;
@@ -14,7 +15,8 @@ use RuntimeException;
 
 /**
  * Prints an issued invoice. It only reads the invoice, its lines and its snapshots, and never the company, customer or
- * products as they are now, so the same invoice always gives the same pages.
+ * products as they are now. So the same invoice always gives the same pages, except that it gets the QR code once LHDN
+ * finds it valid.
  */
 class InvoicePdf
 {
@@ -45,13 +47,18 @@ class InvoicePdf
 
     public function render(SalesDocument $invoice): string
     {
+        // Read again, because the result of LHDN may be newer than this object.
+        $invoice->refresh()->load(['lines', 'submissions']);
+        $link = ValidationLink::of($invoice);
         $this->allowEnoughMemory();
         $pdf = $this->pdfWithFonts();
         $pdf->setPaper('A4');
         $pdf->loadHtml(view('pdf.invoice', [
-            'invoice' => $invoice->load('lines'),
+            'invoice' => $invoice,
             'seller' => $this->party($invoice->company_snapshot),
             'buyer' => $this->party($invoice->customer_snapshot),
+            'validSubmission' => $invoice->validSubmission(),
+            'qrCode' => $link === null ? null : QrCode::image($link),
         ])->render(), 'UTF-8');
         $pdf->render();
         $this->addFooter($pdf->getCanvas(), $pdf->getFontMetrics(), (string) $invoice->number);

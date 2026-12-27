@@ -32,9 +32,11 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="MYINVOIS_API_URL" value="https://api.myinvois.test" force="true"/>
         <env name="MYINVOIS_IDENTITY_URL" value="https://identity.myinvois.test" force="true"/>
+        <env name="MYINVOIS_PORTAL_URL" value="https://portal.myinvois.test" force="true"/>
         <!-- Laravel reads these first, and Docker Compose sets them to the fake server. -->
         <server name="MYINVOIS_API_URL" value="https://api.myinvois.test"/>
         <server name="MYINVOIS_IDENTITY_URL" value="https://identity.myinvois.test"/>
+        <server name="MYINVOIS_PORTAL_URL" value="https://portal.myinvois.test"/>
         <env name="MYINVOIS_TOKEN_STORE" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

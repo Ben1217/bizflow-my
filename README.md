@@ -78,7 +78,8 @@ Add the sample invoices as described under "Start it". The command prints the pa
 company, because switching companies is not built yet.
 
 1. Open the invoice with 48 lines and choose Download PDF. The table headings repeat on every page, and the totals and page
-   numbers are at the end. The space at the top right stays empty until the QR code of LHDN is added.
+   numbers are at the end. The space at the top right stays empty until LHDN finds the
+   invoice valid.
 2. Change the company profile and download it again. The PDF still shows the details from when the invoice was issued.
 3. Open an unpaid invoice and choose Record payment. Enter less than the balance, and the status becomes Partially paid.
 4. Try to pay more than the balance. It is refused, and the form keeps what you typed.
@@ -99,6 +100,24 @@ with an ID and one of these TINs:
 
 With the client ID `too-busy` it asks the app to wait two minutes. LHDN's four General TINs, `EI00000000010` to
 `EI00000000040`, are never sent, because many buyers share them. The app says when one is used for the wrong kind of buyer.
+
+## Try the QR code
+
+Connect the company to MyInvois, issue an invoice and wait about ten seconds, until its status is Valid. Then download the
+PDF, and open "View on LHDN's website", which shows a page of the fake server at <http://localhost:8090>. A phone can read
+the code but not open that address, because it is on your computer. The fake server forgets its documents when it restarts,
+and their pages with them.
+
+On a real server `MYINVOIS_PORTAL_URL` is LHDN's website, and never the address of the API:
+
+| Environment | `MYINVOIS_PORTAL_URL` |
+| --- | --- |
+| Sandbox | `https://preprod.myinvois.hasil.gov.my` |
+| Production | `https://myinvois.hasil.gov.my` |
+
+Set it before the app is updated. Without it, or without `https` in production, every page, PDF and payment of a valid
+invoice answers with an error, so that nobody sends out a PDF without its QR code. A payment is still saved then, although
+the page says that it could not be recorded.
 
 ## What works so far
 
@@ -126,8 +145,10 @@ With the client ID `too-busy` it asks the app to wait two minutes. LHDN's four G
   again. In development they go to the fake server
 - LHDN's result for each submitted invoice: valid, or invalid with the reasons. The app asks for it by itself for a day, and
   the invoice page has a button that asks at once
+- LHDN's QR code on the PDF of each valid invoice, with LHDN's document ID and the time of validation, and a link to LHDN's
+  public page on the invoice page. Anyone who has this link can see the invoice at LHDN
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: LHDN's QR code, looking up a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
+Not built yet: looking up a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
 notes, a dashboard, a screen for the audit log, and login with roles.

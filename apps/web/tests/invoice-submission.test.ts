@@ -13,7 +13,7 @@ const party = {
   name: 'Kedai Maju', tin: 'C2584563200', sst_number: null, phone: '+60123456789', email: null, address_line_1: '12 Jalan Besar',
   address_line_2: null, address_line_3: null, postcode: '50480', city: 'Kuala Lumpur', state: '14', country_code: 'MYS',
 }
-const waiting = { is_connected: true, uuid: null as string | null, submitted_at: null as string | null, validated_at: null as string | null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null }
+const waiting = { is_connected: true, uuid: null as string | null, submitted_at: null as string | null, validated_at: null as string | null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null, validation_link: null as string | null }
 
 function invoiceWith(status: string, lhdn: Partial<typeof waiting> = {}) {
   return {
@@ -100,6 +100,42 @@ test.each(['2026-12-27T02:00:03.000000Z', null])('a valid invoice says so, valid
   expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
   expect(section(page).text()).not.toContain('Invalid Date')
   expect(names(page)).toEqual([])
+})
+
+test('a valid invoice links to its public page at LHDN, in a new tab that learns nothing about this page', async () => {
+  const link = 'https://portal.myinvois.test/F9D425P6DS7D8IU/share/LONG1'
+  const page = await openPage(submittedWith({ validation_link: link }, 'valid'))
+
+  const anchor = section(page).get('a')
+  expect(anchor.text()).toBe('View on LHDN’s website (opens in a new tab)')
+  expect(anchor.attributes()).toMatchObject({ href: link, target: '_blank', rel: 'noopener noreferrer' })
+  expect(page.text()).toContain('The PDF has LHDN’s QR code.')
+})
+
+test('a valid invoice without a link says so', async () => {
+  const page = await openPage(validInvoice())
+
+  expect(section(page).find('a').exists()).toBe(false)
+  expect(section(page).text()).toContain('LHDN gave no link to this invoice, so the PDF has no QR code.')
+  expect(page.text()).not.toContain('The PDF has LHDN’s QR code.')
+})
+
+test.each([
+  ['queued', {}, true],
+  ['submitted', {}, true],
+  ['queued', { is_connected: false }, false],
+  ['submitted', { is_connected: false }, false],
+  ['submitted', { problem: 'cancelled' }, false],
+  ['submitted', { problem: 'reasons_missing' }, false],
+  ['submitted', { problem: 'unavailable' }, true],
+  ['needs_reconciliation', {}, false],
+  ['invalid', {}, false],
+  ['rejected', {}, false],
+  ['valid', {}, false],
+])('%s with %j promises a QR code later: %s', async (status, lhdn, isPromised) => {
+  const page = await openPage(submittedWith(lhdn, status))
+
+  expect(page.text().includes('The PDF gets LHDN’s QR code once LHDN finds the invoice valid.')).toBe(isPromised)
 })
 
 test('an invalid invoice shows each reason, and cannot be sent again', async () => {
