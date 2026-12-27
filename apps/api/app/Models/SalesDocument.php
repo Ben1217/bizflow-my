@@ -26,6 +26,7 @@ use LogicException;
 
 /**
  * An invoice. Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
+ * Only FinishCancellation may cancel them.
  *
  * @property DocumentStatus $status
  * @property Carbon|null $issue_date
@@ -37,6 +38,8 @@ use LogicException;
  * @property numeric-string $total_payable
  * @property array<string, mixed>|null $company_snapshot
  * @property array<string, mixed>|null $customer_snapshot
+ * @property Carbon|null $cancel_requested_at set while LHDN may have cancelled it without our knowing
+ * @property Carbon|null $cancelled_at
  * @property numeric-string|null $amount_paid only when it is loaded with withAmountPaid()
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
@@ -52,7 +55,13 @@ class SalesDocument extends Model
     private const NOTHING_PAID = '0.00';
 
     // What may still change once it is issued.
-    private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at'];
+    private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at', 'cancel_reason', 'cancel_requested_at', 'cancelled_at'];
+
+    // From when LHDN found it valid: https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/ (read 2026-12-27)
+    private const HOURS_TO_CANCEL = 72;
+
+    // Longer than one try can take, with two logins and two requests that all time out.
+    private const SECONDS_TO_CANCEL = 120;
 
     // The server clock is in UTC, which is still on the day before during the Malaysian morning.
     public const TIME_ZONE = 'Asia/Kuala_Lumpur';
@@ -166,6 +175,27 @@ class SalesDocument extends Model
     }
 
     /**
+     * Until when LHDN allows cancelling, or null when that does not matter or is not known.
+     */
+    public function cancellableUntil(): ?Carbon
+    {
+        return $this->validSubmission()?->validated_at?->copy()->addHours(self::HOURS_TO_CANCEL);
+    }
+
+    public function isTooLateToCancel(): bool
+    {
+        return $this->cancellableUntil()?->isBefore(now()) ?? false;
+    }
+
+    /**
+     * Whether a request to LHDN may still be on its way.
+     */
+    public function isBeingCancelled(): bool
+    {
+        return $this->cancel_requested_at?->copy()->addSeconds(self::SECONDS_TO_CANCEL)->isFuture() ?? false;
+    }
+
+    /**
      * Uses the sum of withAmountPaid() when the query added it, or else the payments themselves.
      */
     public function balance(): InvoiceBalance
@@ -257,6 +287,8 @@ class SalesDocument extends Model
             'version' => 'integer',
             'company_snapshot' => 'array',
             'customer_snapshot' => 'encrypted:array',
+            'cancel_requested_at' => 'datetime',
+            'cancelled_at' => 'datetime',
         ];
     }
 }

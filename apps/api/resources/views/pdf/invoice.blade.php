@@ -12,6 +12,7 @@
         @page { margin: 15mm 15mm 20mm; }
         body { margin: 0; font-family: 'DejaVu Sans', 'Noto Sans SC', sans-serif; font-size: 8.5pt; line-height: 1.35; color: #111; }
         h1 { margin: 0 0 3mm; font-size: 18pt; line-height: 1.1; }
+        .cancelled { margin: 0 0 3mm; font-size: 14pt; font-weight: bold; color: #b91c1c; }
         h2 { margin: 0 0 1mm; font-size: 8.5pt; color: #444; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         th, td { padding: 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -54,6 +55,9 @@
     <tr>
         <td class="main">
             <h1>Invoice</h1>
+            @if ($invoice->cancelled_at)
+                <div class="cancelled">CANCELLED</div>
+            @endif
             <table class="facts">
                 <tr><th>Invoice number</th><td>{{ $invoice->number }}</td></tr>
                 <tr><th>Issue date</th><td>{{ $invoice->issue_date?->format('j M Y') }}</td></tr>
@@ -62,6 +66,9 @@
                 @endif
                 @if ($invoice->payment_terms)
                     <tr><th>Payment terms</th><td>{{ $invoice->payment_terms }}</td></tr>
+                @endif
+                @if ($invoice->cancelled_at)
+                    <tr><th>Cancelled on</th><td>{{ $invoice->cancelled_at->timezone(SalesDocument::TIME_ZONE)->format('j M Y, g:i a') }}</td></tr>
                 @endif
                 @if ($validSubmission)
                     <tr><th>LHDN document ID</th><td>{{ $validSubmission->document_uuid }}</td></tr>

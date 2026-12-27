@@ -2,6 +2,7 @@
 // https://sdk.myinvois.hasil.gov.my/api/07-login-as-taxpayer-system/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/01-validate-taxpayer-tin/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/08-get-document-details/
@@ -25,12 +26,19 @@ const CLIENT_ID_WHEN_ANSWER_IS_LOST = 'lost-answer'
 // These get their documents accepted, and then found invalid or never looked at.
 const CLIENT_ID_WHEN_INVALID = 'invalid-all'
 const CLIENT_ID_WHEN_NEVER_VALIDATED = 'never-validated'
+// These get valid documents, and then something goes wrong when they cancel one.
+const CLIENT_ID_WHEN_TOO_LATE = 'cancel-too-late'
+const CLIENT_ID_WHEN_REFERENCED = 'cancel-refused'
+// Cancels the document, but the answer never arrives.
+const CLIENT_ID_WHEN_CANCELLING_IS_LOST = 'cancel-lost-answer'
 // Any other TIN belongs to any ID.
 const TIN_WITHOUT_MATCH = 'C4040404040'
 const TIN_WITH_WRONG_FORMAT = 'C4000000000'
 const ID_TYPES = ['NRIC', 'PASSPORT', 'BRN', 'ARMY']
 // Longer than the first check of the app, so that an invoice can be seen while it is submitted.
 const VALIDATION_MS = 8000
+const CANCEL_WINDOW_MS = 72 * 60 * 60 * 1000
+const LONGEST_REASON = 300
 const BUSY_SECONDS = 120
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
 const REQUIRED_FIELDS = ['client_id', 'client_secret', 'grant_type']
@@ -149,15 +157,17 @@ async function handleSubmission(request, response, client, store) {
 }
 
 /** What LHDN says about a document now. The reasons of an invalid one are only in its details. */
-function viewOf({ client, receivedAt, longId, ...document }, validationMs) {
+function viewOf({ client, receivedAt, longId, cancelledAt, cancelReason, ...document }, validationMs) {
   const validatedAt = receivedAt + validationMs
   const isDone = client !== CLIENT_ID_WHEN_NEVER_VALIDATED && Date.now() >= validatedAt
-  const result = client === CLIENT_ID_WHEN_INVALID ? 'Invalid' : 'Valid'
+  const result = client === CLIENT_ID_WHEN_INVALID ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
   const status = isDone ? result : 'Submitted'
   return {
     ...document, status,
     longId: status === 'Valid' ? longId : null,
     dateTimeValidated: isDone ? new Date(validatedAt).toISOString() : null,
+    cancelDateTime: cancelledAt ?? null,
+    documentStatusReason: cancelReason ?? null,
   }
 }
 
@@ -197,6 +207,45 @@ function handleDetails(uuid, response, client, store) {
   }
   const document = viewOf(found, store.validationMs)
   return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status) })
+}
+
+function reasonIn(body) {
+  try {
+    const { status, reason } = JSON.parse(body)
+    const isReason = typeof reason === 'string' && reason.trim() !== '' && reason.length <= LONGEST_REASON
+    return status === 'cancelled' && isReason ? reason : null
+  }
+  catch {
+    // Not readable is as wrong as a missing reason, which is all the caller needs to know.
+    return null
+  }
+}
+
+async function handleCancellation(uuid, request, response, client, store) {
+  const reason = reasonIn(await readBody(request))
+  const found = store.documents.find(item => item.client === client && item.uuid === uuid)
+  if (!found) {
+    return sendError(response, 404, 'NotFound', 'There is no such document')
+  }
+  if (reason === null) {
+    return sendError(response, 400, 'BadArgument', 'The status must be cancelled, with a reason of at most 300 characters')
+  }
+  const { status, dateTimeValidated } = viewOf(found, store.validationMs)
+  if (status !== 'Valid') {
+    return sendError(response, 400, 'IncorrectState', `The document is ${status}`)
+  }
+  if (client === CLIENT_ID_WHEN_TOO_LATE || Date.now() > Date.parse(dateTimeValidated) + store.cancelWindowMs) {
+    return sendError(response, 400, 'OperationPeriodOver', 'The time to cancel is over')
+  }
+  if (client === CLIENT_ID_WHEN_REFERENCED) {
+    return sendError(response, 400, 'ActiveReferencingDocuments', 'Cancel the documents that refer to this one first')
+  }
+
+  const cancelled = { ...found, cancelledAt: new Date().toISOString(), cancelReason: reason }
+  store.documents = store.documents.map(item => item === found ? cancelled : item)
+  return client === CLIENT_ID_WHEN_CANCELLING_IS_LOST
+    ? response.destroy()
+    : sendJson(response, 200, { uuid, status: 'Cancelled', error: null })
 }
 
 function handleSearch(url, response, client, store) {
@@ -262,9 +311,10 @@ async function handle(request, response, store) {
   }
   const submissionUid = route.match(/^GET \/api\/v1\.0\/documentsubmissions\/(\w+)$/)?.[1]
   const detailsOf = route.match(/^GET \/api\/v1\.0\/documents\/(\w+)\/details$/)?.[1]
+  const cancelled = route.match(/^PUT \/api\/v1\.0\/documents\/state\/(\w+)\/state$/)?.[1]
   const tin = route.match(/^GET \/api\/v1\.0\/taxpayer\/validate\/(\w+)$/)?.[1]
   const isKnown = ['POST /api/v1.0/documentsubmissions', 'GET /api/v1.0/documents/search'].includes(route)
-  if (!isKnown && !submissionUid && !detailsOf && !tin) {
+  if (!isKnown && !submissionUid && !detailsOf && !cancelled && !tin) {
     return sendJson(response, 404, { error: 'not_found' })
   }
 
@@ -274,6 +324,9 @@ async function handle(request, response, store) {
   }
   if (tin) {
     return handleTin(tin, url, response, client)
+  }
+  if (cancelled) {
+    return handleCancellation(cancelled, request, response, client, store)
   }
   if (submissionUid) {
     return handleSubmissionResult(submissionUid, response, client, store)
@@ -286,8 +339,8 @@ async function handle(request, response, store) {
     : handleSearch(url, response, client, store)
 }
 
-export function createFakeMyInvois({ validationMs = VALIDATION_MS } = {}) {
-  const store = { validationMs, documents: [], bodies: new Map() }
+export function createFakeMyInvois({ validationMs = VALIDATION_MS, cancelWindowMs = CANCEL_WINDOW_MS } = {}) {
+  const store = { validationMs, cancelWindowMs, documents: [], bodies: new Map() }
 
   return createServer((request, response) => {
     handle(request, response, store).catch((error) => {

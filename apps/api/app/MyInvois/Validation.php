@@ -18,5 +18,7 @@ readonly class Validation
         public ?string $longId = null,
         public array $errors = [],
         public int $retryAfter = 0,
+        public ?CarbonInterface $cancelledAt = null,
+        public ?string $cancelReason = null,
     ) {}
 }

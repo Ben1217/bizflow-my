@@ -119,6 +119,23 @@ Set it before the app is updated. Without it, or without `https` in production, 
 invoice answers with an error, so that nobody sends out a PDF without its QR code. A payment is still saved then, although
 the page says that it could not be recorded.
 
+## Try cancelling an invoice
+
+Connect the company to MyInvois, issue an invoice with a product from the stock, and wait about ten seconds until its
+status is Valid. Then choose Cancel invoice and give a reason. The status becomes Cancelled, the product is back in the
+stock, and the PDF says CANCELLED instead of showing the QR code.
+
+LHDN allows this only for 72 hours after it found the invoice valid. An invoice with payments cannot be cancelled until they
+are voided. An invalid or rejected invoice is cancelled only in the app, because LHDN has no valid copy of it.
+
+These client IDs show what can go wrong with a valid invoice:
+
+| Client ID | Answer of the fake server |
+| --- | --- |
+| `cancel-too-late` | The 72 hours are over |
+| `cancel-refused` | A credit or debit note refers to this invoice |
+| `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
+
 ## What works so far
 
 - Company profile
@@ -147,8 +164,11 @@ the page says that it could not be recorded.
   the invoice page has a button that asks at once
 - LHDN's QR code on the PDF of each valid invoice, with LHDN's document ID and the time of validation, and a link to LHDN's
   public page on the invoice page. Anyone who has this link can see the invoice at LHDN
+- Cancelling an invoice, at LHDN too when it is valid there, with a reason and within LHDN's 72 hours. The stock comes back
+  exactly once. When LHDN gives no clear answer, the page says so, and the invoice changes only once LHDN confirms it. An
+  invoice that was cancelled on LHDN's website is cancelled in the app at the next check, which the user starts with a button
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: looking up a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
-notes, a dashboard, a screen for the audit log, and login with roles.
+Not built yet: looking up a TIN, correcting an invalid invoice, cancelling an invoice before LHDN has a result,
+credit and debit notes, a dashboard, a screen for the audit log, and login with roles.

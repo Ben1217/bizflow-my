@@ -59,6 +59,9 @@ class RecordPayment
 
             $recorded = Payment::query()->where('payment_key', $key)->first();
             if ($recorded === null) {
+                if ($invoice->status === DocumentStatus::Cancelled || $invoice->cancel_requested_at !== null) {
+                    throw PaymentRefusedException::cancelled();
+                }
                 $this->refuseMoreThanBalance($invoice, $input['amount']);
                 $this->record($invoice, $input, $key, $user);
             } elseif (! $this->isSame($recorded, $invoice, $input)) {

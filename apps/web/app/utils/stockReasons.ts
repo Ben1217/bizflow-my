@@ -8,9 +8,12 @@ export const stockReasons = [
   { value: 'receipt', label: 'Receipt', quantityLabel: 'Quantity received' },
 ]
 
-// Not in the list above, because nobody can choose it: only issuing an invoice makes a sale.
-const SALE = { value: 'sale', label: 'Sale' }
+// Not in the list above, because nobody can choose them: only issuing and cancelling an invoice makes them.
+const invoiceReasons = [
+  { value: 'sale', label: 'Sale' },
+  { value: 'sale_cancelled', label: 'Sale cancelled' },
+]
 
 export function stockReasonLabel(reason: string) {
-  return [...stockReasons, SALE].find(item => item.value === reason)?.label ?? reason
+  return [...stockReasons, ...invoiceReasons].find(item => item.value === reason)?.label ?? reason
 }

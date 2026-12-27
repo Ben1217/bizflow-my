@@ -41,6 +41,17 @@ export interface InvoiceSubmission {
   retry_at: string | null
 }
 
+/** Whether an issued invoice is cancelled, or can still be. */
+export interface InvoiceCancellation {
+  // Until when LHDN allows it, only for a valid invoice.
+  until: string | null
+  is_too_late: boolean
+  // Set while LHDN was asked and gave no clear answer.
+  requested_at: string | null
+  cancelled_at: string | null
+  reason: string | null
+}
+
 /** The seller or the buyer, as they were when the invoice was issued. */
 export interface InvoicePartyDetails {
   name: string
@@ -86,7 +97,7 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   customer_name: string | null
   // Only on a draft: what the user should know about the TIN before issuing.
   customer_tin_warning?: string | null
-  // Missing on a draft.
+  // Missing on a draft. A cancelled invoice has no payment status.
   seller?: InvoicePartyDetails
   buyer?: InvoicePartyDetails
   payment_status?: PaymentStatus
@@ -94,6 +105,7 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   balance?: string
   payments?: InvoicePayment[]
   lhdn?: InvoiceSubmission
+  cancellation?: InvoiceCancellation
   lines: InvoiceLineDetails[]
 }
 

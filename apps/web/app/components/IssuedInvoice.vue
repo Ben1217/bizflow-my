@@ -86,6 +86,13 @@ onMounted(() => {
       @updated="changed => emit('updated', changed)"
     />
 
+    <InvoiceCancellation
+      v-if="invoice.cancellation"
+      :invoice="invoice"
+      :cancellation="invoice.cancellation"
+      @updated="changed => emit('updated', changed)"
+    />
+
     <div class="parties">
       <InvoiceParty
         v-if="invoice.seller"

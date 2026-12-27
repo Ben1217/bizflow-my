@@ -16,6 +16,11 @@ class CannotSendException extends RuntimeException
         return new self('Issue this invoice first. A draft cannot be sent to LHDN.');
     }
 
+    public static function cancelled(): self
+    {
+        return new self('This invoice is cancelled, so it cannot be sent to LHDN.');
+    }
+
     public static function notConnected(): self
     {
         return new self('Connect this company to MyInvois first.');

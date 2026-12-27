@@ -16,6 +16,8 @@ enum DocumentStatus: string
     case Invalid = 'invalid';
     // LHDN refused to take it.
     case Rejected = 'rejected';
+    // By the user, and at LHDN too when it was valid there. Only FinishCancellation sets it.
+    case Cancelled = 'cancelled';
 
     /**
      * Whether LHDN has it, so that it must not be sent again.
@@ -23,5 +25,13 @@ enum DocumentStatus: string
     public function isWithLhdn(): bool
     {
         return in_array($this, [self::Submitted, self::Valid, self::Invalid], true);
+    }
+
+    /**
+     * Whether LHDN is done with it. Before that, it could still become valid there.
+     */
+    public function canBeCancelled(): bool
+    {
+        return in_array($this, [self::Valid, self::Invalid, self::Rejected], true);
     }
 }
