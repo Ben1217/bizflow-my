@@ -28,8 +28,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->refuseDevDriverOutsideDevelopment();
 
-        // "artisan serve" hides other variables of the container from the app, and compose.yaml sets these.
-        array_push(ServeCommand::$passthroughVariables, 'MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL', 'MYINVOIS_PORTAL_URL');
+        // "artisan serve" hides other variables of the container from the app, and the compose files set these.
+        array_push(
+            ServeCommand::$passthroughVariables,
+            'MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL', 'MYINVOIS_PORTAL_URL', 'INVOICE_NUMBER_PREFIX',
+        );
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));
 

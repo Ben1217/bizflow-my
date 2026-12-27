@@ -31,7 +31,10 @@ class IssueInvoice
     // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
     private const ATTEMPTS = 3;
 
-    private const NUMBER_FORMAT = 'INV-%06d';
+    private const NUMBER_FORMAT = '%s-%06d';
+
+    // Short enough for our column, which holds 50 characters.
+    private const PREFIX_PATTERN = '/\A[A-Za-z0-9-]{1,20}\z/';
 
     public const COMPANY_DETAILS = [
         'name', 'tin', 'registration_number', 'sst_number', 'msic_code', 'address_line_1', 'address_line_2',
@@ -162,7 +165,17 @@ class IssueInvoice
         $number = $sequence->next_number;
         $sequence->forceFill(['next_number' => $number + 1])->save();
 
-        return sprintf(self::NUMBER_FORMAT, $number);
+        return sprintf(self::NUMBER_FORMAT, $this->numberPrefix(), $number);
+    }
+
+    private function numberPrefix(): string
+    {
+        $prefix = config('invoicing.number_prefix');
+        if (! is_string($prefix) || preg_match(self::PREFIX_PATTERN, $prefix) !== 1) {
+            throw new LogicException('INVOICE_NUMBER_PREFIX must be 1 to 20 letters, digits or hyphens.');
+        }
+
+        return $prefix;
     }
 
     /**

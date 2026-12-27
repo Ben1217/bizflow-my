@@ -30,6 +30,7 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="INVOICE_NUMBER_PREFIX" value="INV" force="true"/>
         <env name="MYINVOIS_API_URL" value="https://api.myinvois.test" force="true"/>
         <env name="MYINVOIS_IDENTITY_URL" value="https://identity.myinvois.test" force="true"/>
         <env name="MYINVOIS_PORTAL_URL" value="https://portal.myinvois.test" force="true"/>

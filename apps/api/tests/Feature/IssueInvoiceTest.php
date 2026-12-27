@@ -153,6 +153,21 @@ test('the row that counts the numbers is only added for the first invoice', func
     });
 
     ($this->issue)(($this->draft)())->assertOk();
+test('the numbers start with the prefix of this installation', function () {
+    config(['invoicing.number_prefix' => 'SB2']);
+
+    ($this->issue)(($this->draft)())->assertOk()->assertJsonPath('data.number', 'SB2-000001');
+});
+
+test('nothing is issued with a prefix that cannot be part of a number', function (mixed $prefix) {
+    config(['invoicing.number_prefix' => $prefix]);
+    $id = ($this->draft)();
+
+    ($this->issue)($id)->assertServerError();
+
+    ($this->assertNothingIssued)($id);
+})->with(['empty' => '', 'missing' => null, 'with a space' => 'SB 2', 'with a line break' => "SB2\n", 'too long' => str_repeat('A', 21)]);
+
     ($this->issue)(($this->draft)(), key: 'key-2')->assertOk()->assertJsonPath('data.number', 'INV-000002');
 
     expect($inserts)->toBe(1);

@@ -136,6 +136,20 @@ These client IDs show what can go wrong with a valid invoice:
 | `cancel-refused` | A credit or debit note refers to this invoice |
 | `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
 
+## Use LHDN's sandbox
+
+This starts a second copy of the app, which sends its invoices to LHDN's real sandbox instead of the fake server. It has its own
+database, so nothing from development can reach LHDN.
+
+1. Register on LHDN's sandbox portal, <https://preprod.myinvois.hasil.gov.my>, and add an ERP system there. It gives you a
+   client ID and two client secrets. Those of production do not work here.
+2. Set `SANDBOX_NUMBER_PREFIX` in `.env`, for example to `SB1`. The first invoice is then `SB1-000001`.
+3. Run `make sandbox-up` and `make sandbox-seed`, and open <http://localhost:8081>.
+4. Enter the TIN and registration number of the sandbox taxpayer in the company profile, and connect it to MyInvois.
+
+Choose a new prefix whenever you reset this database. The app then counts from 1 again, and LHDN may already have those numbers.
+`make sandbox-stop` stops this copy and keeps its database.
+
 ## What works so far
 
 - Company profile
