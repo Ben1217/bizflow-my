@@ -31,6 +31,7 @@ const MONEY_VECTORS = __DIR__.'/../../../fixtures/money-vectors.json';
 const COMPANY_DETAILS = [
     'name' => 'Syarikat Contoh Sdn. Bhd.',
     'tin' => 'C2584563222',
+    'registration_type' => 'BRN',
     'registration_number' => '202001234567',
     'sst_number' => null,
     'msic_code' => '46510',

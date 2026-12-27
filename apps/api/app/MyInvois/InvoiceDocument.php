@@ -85,7 +85,7 @@ class InvoiceDocument
 
         return [
             'IndustryClassificationCode' => $this->value($company['msic_code'], ['name' => $activity]),
-            ...$this->party($company, IdType::BusinessRegistration->value, $company['registration_number']),
+            ...$this->party($company, IdType::ofSeller($company)->value, $company['registration_number']),
         ];
     }
 

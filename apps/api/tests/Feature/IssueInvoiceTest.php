@@ -115,6 +115,14 @@ test('the ID number of the customer is not readable in the database, and not in 
         ->and(array_intersect(['company_snapshot', 'customer_snapshot', 'issue_key'], array_keys($response->json('data'))))->toBe([]);
 });
 
+test('the ID number of a seller who is a person is not in the answer', function () {
+    $this->company->update(['registration_type' => 'NRIC', 'registration_number' => '900101015555']);
+
+    $response = ($this->issue)(($this->draft)())->assertOk();
+
+    expect($response->content())->not->toContain('900101015555');
+});
+
 test('an issued invoice shows the seller and the buyer as they were then, and a draft has neither', function () {
     $id = ($this->draft)();
     $draft = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
@@ -127,7 +135,7 @@ test('an issued invoice shows the seller and the buyer as they were then, and a 
     });
 
     $issued = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
-    expect($issued['seller'])->toEqual(Arr::except(COMPANY_DETAILS, 'msic_code'))
+    expect($issued['seller'])->toEqual(Arr::except(COMPANY_DETAILS, ['msic_code', 'registration_type']))
         ->and($issued['buyer'])->toEqual(Arr::except(CUSTOMER_DETAILS, ['id_type', 'id_value', 'is_general_public']));
 });
 
@@ -174,7 +182,7 @@ test('nothing is issued with a prefix that cannot be part of a number', function
 });
 
 test('T-2: everything that is missing is returned together, and nothing changes', function () {
-    $this->company->forceFill(array_fill_keys(array_keys(array_diff_key(COMPANY_DETAILS, ['name' => 0])), null))->save();
+    $this->company->forceFill(array_fill_keys(array_keys(array_diff_key(COMPANY_DETAILS, ['name' => 0, 'registration_type' => 0])), null))->save();
     $customer = customerIn($this->company);
     $id = ($this->draft)([
         'customer_id' => $customer->id,

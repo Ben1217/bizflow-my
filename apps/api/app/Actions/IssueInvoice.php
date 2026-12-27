@@ -37,8 +37,8 @@ class IssueInvoice
     private const PREFIX_PATTERN = '/\A[A-Za-z0-9-]{1,20}\z/';
 
     public const COMPANY_DETAILS = [
-        'name', 'tin', 'registration_number', 'sst_number', 'msic_code', 'address_line_1', 'address_line_2',
-        'address_line_3', 'postcode', 'city', 'state', 'country_code', 'phone', 'email',
+        'name', 'tin', 'registration_type', 'registration_number', 'sst_number', 'msic_code', 'address_line_1',
+        'address_line_2', 'address_line_3', 'postcode', 'city', 'state', 'country_code', 'phone', 'email',
     ];
 
     public const CUSTOMER_DETAILS = [

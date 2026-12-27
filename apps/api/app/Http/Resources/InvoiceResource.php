@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Enums\DocumentStatus;
+use App\Enums\IdType;
 use App\Enums\PaymentStatus;
 use App\Invoicing\TaxSubtotal;
 use App\Models\MyInvoisConnection;
@@ -17,7 +18,7 @@ use Illuminate\Support\Arr;
  */
 class InvoiceResource extends JsonResource
 {
-    // The ID number of the buyer is left out on purpose, because the page does not need it.
+    // The ID number of a person is left out on purpose, because the page does not need it.
     private const PARTY_DETAILS = [
         'name', 'tin', 'registration_number', 'sst_number', 'phone', 'email', 'address_line_1', 'address_line_2',
         'address_line_3', 'postcode', 'city', 'state', 'country_code',
@@ -106,6 +107,8 @@ class InvoiceResource extends JsonResource
      */
     private function party(?array $snapshot): array
     {
-        return Arr::only($snapshot ?? [], self::PARTY_DETAILS);
+        $details = Arr::only($snapshot ?? [], self::PARTY_DETAILS);
+
+        return IdType::ofSeller($snapshot ?? [])->isPersonal() ? Arr::except($details, 'registration_number') : $details;
     }
 }

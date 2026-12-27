@@ -19,13 +19,6 @@ const contactFields = [
   hint?: string
 }[]
 
-const idTypes = [
-  { value: 'BRN', label: 'Business registration number' },
-  { value: 'NRIC', label: 'MyKad (NRIC)' },
-  { value: 'PASSPORT', label: 'Passport' },
-  { value: 'ARMY', label: 'MyTentera (army)' },
-]
-
 type ContactFieldName = typeof contactFields[number]['name']
 
 export interface CustomerFields extends Record<ContactFieldName, string | null> {

@@ -367,3 +367,11 @@ test('T-24: the PDF of another company cannot be downloaded', function () {
     ($this->download)($foreign)->assertNotFound();
     $this->get("/api/companies/{$this->otherCompany->id}/invoices/{$foreign}/pdf")->assertNotFound();
 });
+
+test('the PDF leaves out the ID number of a seller who is a person', function () {
+    $this->company->update(['registration_type' => 'NRIC', 'registration_number' => '900101015555']);
+
+    expect(implode('', pdfPages(($this->download)(($this->issued)()))))
+        ->toContain('C2584563222')
+        ->not->toContain('900101015555', 'Registrationnumber');
+});

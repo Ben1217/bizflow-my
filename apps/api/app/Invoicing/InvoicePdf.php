@@ -2,6 +2,7 @@
 
 namespace App\Invoicing;
 
+use App\Enums\IdType;
 use App\Models\SalesDocument;
 use App\MyInvois\ValidationLink;
 use Dompdf\Canvas;
@@ -182,7 +183,7 @@ class InvoicePdf
     }
 
     /**
-     * The same details as on the page of the invoice. The ID number of the buyer is left out on purpose.
+     * The same details as on the page of the invoice. The ID number of a person is left out on purpose.
      *
      * @param  array<string, mixed>|null  $snapshot
      * @return array{name: string, address: list<string>, details: array<string, string>}
@@ -204,7 +205,7 @@ class InvoicePdf
             ])),
             'details' => array_filter([
                 'TIN' => $snapshot['tin'],
-                'Registration number' => $snapshot['registration_number'] ?? null,
+                'Registration number' => IdType::ofSeller($snapshot)->isPersonal() ? null : ($snapshot['registration_number'] ?? null),
                 'SST number' => $snapshot['sst_number'],
                 'Phone' => $snapshot['phone'],
                 'Email' => $snapshot['email'],

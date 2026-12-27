@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Actions\CopyDefaultTaxRates;
+use App\Enums\IdType;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable([
     'name',
     'tin',
+    'registration_type',
     'registration_number',
     'sst_number',
     'msic_code',
@@ -32,7 +34,10 @@ class Company extends Model
     use HasFactory, HasUlids;
 
     // The same as in the table, so a company that was just created has it too.
-    protected $attributes = ['allow_negative_stock' => false];
+    protected $attributes = [
+        'registration_type' => IdType::BusinessRegistration->value,
+        'allow_negative_stock' => false,
+    ];
 
     protected static function booted(): void
     {
@@ -45,6 +50,9 @@ class Company extends Model
      */
     protected function casts(): array
     {
-        return ['allow_negative_stock' => 'boolean'];
+        return [
+            'registration_type' => IdType::class,
+            'allow_negative_stock' => 'boolean',
+        ];
     }
 }
