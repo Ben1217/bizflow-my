@@ -24,10 +24,11 @@ const CHECK_TIMEOUT_MS = 20_000
 const unprintable = ref<UnprintableText[]>([])
 const isChecking = ref(true)
 const checkFailed = ref(false)
-const hasWarning = computed(() => checkFailed.value || unprintable.value.length > 0)
+const hasWarning = computed(() => checkFailed.value || unprintable.value.length > 0 || Boolean(invoice.customer_tin_warning))
 
 const concerns = (record: string) => [...Object.keys(fieldErrors.value), ...unprintable.value.map(({ field }) => field)]
   .some(name => name.startsWith(`${record}.`))
+const concernsCustomer = computed(() => concerns('customer') || Boolean(invoice.customer_tin_warning))
 
 async function checkText() {
   try {
@@ -114,6 +115,9 @@ onMounted(() => {
       The invoice gets its number and today’s date, and its products are taken from the stock.
       This cannot be undone: an issued invoice can no longer be changed or deleted.
     </p>
+    <p v-if="invoice.customer_tin_warning">
+      <strong>Warning:</strong> {{ invoice.customer_tin_warning }}
+    </p>
     <div role="status">
       <p v-if="isChecking">
         Checking the text for the PDF…
@@ -156,7 +160,7 @@ onMounted(() => {
       </p>
     </div>
     <p
-      v-if="concerns('company') || concerns('customer')"
+      v-if="concerns('company') || concernsCustomer"
       class="links"
     >
       <NuxtLink
@@ -166,7 +170,7 @@ onMounted(() => {
         Open the company profile
       </NuxtLink>
       <NuxtLink
-        v-if="concerns('customer')"
+        v-if="concernsCustomer"
         :to="`${paths.page}/customers/${invoice.customer_id}`"
       >
         Open the customer

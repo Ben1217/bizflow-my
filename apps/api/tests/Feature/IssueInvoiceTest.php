@@ -254,6 +254,36 @@ test('a line does not need a unit code', function () {
     ($this->issue)(($this->draft)(['lines' => [($this->line)(['unit_code' => null])]]))->assertOk();
 });
 
+test('a TIN that LHDN does not accept stops the invoice', function () {
+    $id = ($this->draft)();
+    currentCompany()->runFor($this->company, fn () => $this->customer->forceFill(['tin_status' => 'invalid'])->save());
+
+    ($this->issue)($id)->assertUnprocessable()->assertExactJson([
+        'message' => 'The TIN and the ID of the customer do not match the records of LHDN. Correct them and check the TIN again.',
+        'errors' => ['customer.tin' => ['The TIN and the ID of the customer do not match the records of LHDN. Correct them and check the TIN again.']],
+    ]);
+
+    ($this->assertNothingIssued)($id);
+});
+
+test('any other TIN can be issued, with a warning when it helps', function (array $details, ?string $warning) {
+    $id = ($this->draft)();
+    currentCompany()->runFor($this->company, fn () => $this->customer->fill($details)->save()
+        && $this->customer->forceFill(['tin_status' => $details['tin_status'] ?? 'not_checked'])->save());
+
+    $shown = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data.customer_tin_warning');
+
+    $warning === null ? expect($shown)->toBeNull() : expect($shown)->toContain($warning);
+    ($this->issue)($id)->assertOk()->assertJsonMissingPath('data.customer_tin_warning');
+})->with([
+    'not checked' => [[], 'was not checked with LHDN'],
+    'valid' => [['tin_status' => 'valid'], null],
+    'general public' => [['is_general_public' => true], null],
+    'general public, once refused' => [['is_general_public' => true, 'tin_status' => 'invalid'], null],
+    'General TIN for its buyer' => [['tin' => 'EI00000000040', 'id_value' => 'NA'], null],
+    'General TIN for another buyer' => [['tin' => 'EI00000000040'], 'only for the government'],
+]);
+
 test('a customer of the general public needs only a name', function () {
     $public = customerIn($this->company, ['is_general_public' => true]);
 

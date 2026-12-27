@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Invoicing\TaxSubtotal;
 use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
+use App\MyInvois\TinAdvice;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Arr;
@@ -52,7 +53,7 @@ class InvoiceResource extends JsonResource
             'rounding' => $this->rounding,
             'total_payable' => $this->total_payable,
             // Only an issued invoice can be paid and sent to LHDN.
-            ...($this->status === DocumentStatus::Draft ? [] : [...$this->paymentDetails(), 'lhdn' => $this->submission()]),
+            ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [...$this->paymentDetails(), 'lhdn' => $this->submission()]),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
@@ -71,6 +72,11 @@ class InvoiceResource extends JsonResource
             'balance' => (string) $balance->balance,
             'payments' => PaymentResource::collection($this->payments),
         ];
+    }
+
+    private function tinWarning(): ?string
+    {
+        return $this->customer === null ? null : TinAdvice::warningBeforeIssuing($this->customer);
     }
 
     private function submission(): SubmissionResource

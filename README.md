@@ -86,6 +86,20 @@ company, because switching companies is not built yet.
 
 A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from the project folder.
 
+## Try the TIN check
+
+Connect the company to MyInvois with any client ID and secrets, because the fake server accepts them. Then save a customer
+with an ID and one of these TINs:
+
+| TIN | Answer of the fake server |
+| --- | --- |
+| `C4040404040` | Does not match the ID |
+| `C4000000000` | Written in a wrong way |
+| Any other | Matches |
+
+With the client ID `too-busy` it asks the app to wait two minutes. LHDN's four General TINs, `EI00000000010` to
+`EI00000000040`, are never sent, because many buyers share them. The app says when one is used for the wrong kind of buyer.
+
 ## What works so far
 
 - Company profile
@@ -104,6 +118,9 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
   LHDN would reject
 - A connection to MyInvois for each company, with both client secrets encrypted and a login token that all workers share.
   In development it logs in to the fake server
+- A check with LHDN whether a customer's TIN belongs to their ID, after saving new details and with a button. A TIN that does
+  not match stops an invoice, and one that was not checked only gives a warning. The whole app asks at most 12 times a
+  minute for each MyInvois client ID
 - Issued invoices are sent to LHDN in the background, never twice, and the invoice page shows whether LHDN received or
   rejected them. When LHDN's answer stays unclear, the invoice requires reconciliation and only the user can have it sent
   again. In development they go to the fake server
@@ -112,5 +129,5 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: LHDN's QR code, checking a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
+Not built yet: LHDN's QR code, looking up a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
 notes, a dashboard, a screen for the audit log, and login with roles.

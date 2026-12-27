@@ -1,5 +1,6 @@
 // Stands in for LHDN's MyInvois during development. It forgets everything when it stops. Contracts (read 2026-12-27):
 // https://sdk.myinvois.hasil.gov.my/api/07-login-as-taxpayer-system/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/01-validate-taxpayer-tin/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/
@@ -23,6 +24,10 @@ const CLIENT_ID_WHEN_ANSWER_IS_LOST = 'lost-answer'
 // These get their documents accepted, and then found invalid or never looked at.
 const CLIENT_ID_WHEN_INVALID = 'invalid-all'
 const CLIENT_ID_WHEN_NEVER_VALIDATED = 'never-validated'
+// Any other TIN belongs to any ID.
+const TIN_WITHOUT_MATCH = 'C4040404040'
+const TIN_WITH_WRONG_FORMAT = 'C4000000000'
+const ID_TYPES = ['NRIC', 'PASSPORT', 'BRN', 'ARMY']
 // Longer than the first check of the app, so that an invoice can be seen while it is submitted.
 const VALIDATION_MS = 8000
 const BUSY_SECONDS = 120
@@ -205,6 +210,21 @@ function handleSearch(url, response, client, store) {
   return sendJson(response, 200, { result, metadata: { totalPages: 1, totalCount: result.length } })
 }
 
+function handleTin(tin, url, response, client) {
+  if (client === CLIENT_ID_WHEN_BUSY) {
+    response.setHeader('Retry-After', BUSY_SECONDS)
+    return sendError(response, 429, 'TooManyRequests', 'Too many requests')
+  }
+  if (tin === TIN_WITH_WRONG_FORMAT || !ID_TYPES.includes(url.searchParams.get('idType')) || !url.searchParams.get('idValue')) {
+    return sendError(response, 400, 'BadArgument', 'The TIN or the ID has a wrong format')
+  }
+  if (tin === TIN_WITHOUT_MATCH) {
+    return sendError(response, 404, 'NotFound', 'This TIN does not belong to this ID')
+  }
+  response.writeHead(200)
+  return response.end()
+}
+
 async function handle(request, response, store) {
   const url = new URL(request.url, 'http://localhost')
   const route = `${request.method} ${url.pathname.replace(/\/$/, '')}`
@@ -213,14 +233,18 @@ async function handle(request, response, store) {
   }
   const submissionUid = route.match(/^GET \/api\/v1\.0\/documentsubmissions\/(\w+)$/)?.[1]
   const detailsOf = route.match(/^GET \/api\/v1\.0\/documents\/(\w+)\/details$/)?.[1]
+  const tin = route.match(/^GET \/api\/v1\.0\/taxpayer\/validate\/(\w+)$/)?.[1]
   const isKnown = ['POST /api/v1.0/documentsubmissions', 'GET /api/v1.0/documents/search'].includes(route)
-  if (!isKnown && !submissionUid && !detailsOf) {
+  if (!isKnown && !submissionUid && !detailsOf && !tin) {
     return sendJson(response, 404, { error: 'not_found' })
   }
 
   const client = clientOf(request)
   if (!client) {
     return sendError(response, 401, 'Unauthorized', 'A token is required')
+  }
+  if (tin) {
+    return handleTin(tin, url, response, client)
   }
   if (submissionUid) {
     return handleSubmissionResult(submissionUid, response, client, store)

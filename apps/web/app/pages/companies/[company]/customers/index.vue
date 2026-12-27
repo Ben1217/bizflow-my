@@ -3,14 +3,11 @@ interface Customer {
   id: string
   name: string
   tin: string | null
-  tin_status: 'not_checked'
+  tin_status: TinStatus
   phone: string | null
   email: string | null
   is_general_public: boolean
 }
-
-// The check with LHDN arrives in M3 and brings more statuses.
-const tinStatusLabels: Record<Customer['tin_status'], string> = { not_checked: 'Not checked' }
 
 const paths = useCompanyPaths()
 const route = useRoute()
@@ -102,7 +99,7 @@ useSeoMeta({ title: 'Customers - InvoiceDesk' })
             >
               <td>{{ customer.name }}{{ customer.is_general_public ? ' (general public)' : '' }}</td>
               <td>{{ customer.tin }}</td>
-              <td>{{ tinStatusLabels[customer.tin_status] }}</td>
+              <td>{{ tinStatusLabel(customer.tin_status) }}</td>
               <td>{{ customer.phone }}</td>
               <td>{{ customer.email }}</td>
               <td class="actions">

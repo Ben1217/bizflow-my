@@ -108,6 +108,7 @@ test('creates a draft with everything filled in', function () {
         'issue_date' => null,
         ...$header,
         'customer_name' => $customer->name,
+        'customer_tin_warning' => null,
         'lines' => [[
             ...$line,
             'product_sku' => $product->sku,

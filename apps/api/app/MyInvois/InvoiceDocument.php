@@ -38,8 +38,6 @@ class InvoiceDocument
     // LHDN's values for a buyer who gives no details, as in its sample of a consolidated invoice.
     private const GENERAL_PUBLIC_NAME = 'General Public';
 
-    private const GENERAL_PUBLIC_TIN = 'EI00000000010';
-
     private const NO_STATE = '17';
 
     /**
@@ -132,7 +130,7 @@ class InvoiceDocument
     {
         return [
             'PartyIdentification' => $this->identifiers(
-                self::GENERAL_PUBLIC_TIN, IdType::BusinessRegistration->value, self::NOT_APPLICABLE, null,
+                GeneralTin::GeneralPublic->value, IdType::BusinessRegistration->value, self::NOT_APPLICABLE, null,
             ),
             'PostalAddress' => [[
                 'CityName' => $this->value(''),
