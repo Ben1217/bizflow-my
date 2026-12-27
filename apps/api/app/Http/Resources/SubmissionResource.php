@@ -30,6 +30,7 @@ class SubmissionResource extends JsonResource
             'is_connected' => $this->isConnected,
             'uuid' => $submission?->document_uuid,
             'submitted_at' => $submission?->status === SubmissionStatus::Accepted ? $submission->answered_at : null,
+            'validated_at' => $submission?->validated_at,
             'errors' => $submission->errors ?? [],
             'problem' => $submission?->problem,
             'retry_at' => $submission?->retry_at,

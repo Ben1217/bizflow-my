@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Enums\DocumentStatus;
 use App\Enums\SubmissionProblem;
 use App\Enums\SubmissionStatus;
+use App\Jobs\FetchValidationResult;
 use App\Models\AuditLog;
 use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
@@ -231,7 +232,9 @@ class SubmitToMyInvois
 
     private function close(MyInvoisSubmission $submission, SubmissionStatus $status, DocumentStatus $invoiceStatus, Answer $answer): void
     {
-        DB::transaction(function () use ($submission, $status, $invoiceStatus, $answer): void {
+        $checkIn = $status === SubmissionStatus::Accepted ? CheckValidation::DELAYS[0] : null;
+
+        DB::transaction(function () use ($submission, $status, $invoiceStatus, $answer, $checkIn): void {
             $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
             $submission->forceFill([
                 'status' => $status,
@@ -239,11 +242,15 @@ class SubmitToMyInvois
                 'document_uuid' => $answer->documentUuid,
                 'errors' => $answer->errors === [] ? null : $answer->errors,
                 'answered_at' => now(),
+                'retry_at' => $checkIn === null ? null : now()->addSeconds($checkIn),
                 'locked_until' => null,
                 'problem' => null,
             ])->save();
             $invoice->forceFill(['status' => $invoiceStatus])->save();
             AuditLog::ofInvoice($invoiceStatus->value, $invoice, user: null);
+            if ($checkIn !== null) {
+                FetchValidationResult::dispatch($invoice->company_id, $invoice->id)->delay($checkIn)->afterCommit();
+            }
         });
     }
 

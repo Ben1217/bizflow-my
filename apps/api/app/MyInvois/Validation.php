@@ -1,0 +1,22 @@
+<?php
+
+namespace App\MyInvois;
+
+use Carbon\CarbonInterface;
+
+/**
+ * What LHDN says about a document that it took before.
+ */
+readonly class Validation
+{
+    /**
+     * @param  list<array{code: string|null, message: string}>  $errors
+     */
+    public function __construct(
+        public ValidationKind $kind,
+        public ?CarbonInterface $validatedAt = null,
+        public ?string $longId = null,
+        public array $errors = [],
+        public int $retryAfter = 0,
+    ) {}
+}

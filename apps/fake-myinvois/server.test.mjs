@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { createFakeMyInvois } from './server.mjs'
 
-const server = createFakeMyInvois()
+const VALIDATION_MS = 50
+const server = createFakeMyInvois({ validationMs: VALIDATION_MS })
 const credentials = { client_id: 'any-id', client_secret: 'any-secret', grant_type: 'client_credentials' }
 let baseUrl
 
@@ -115,6 +116,64 @@ test('keeps a document whose answer is lost', async () => {
 
   await assert.rejects(submit(headers, submissionOf('INV-000003')))
   assert.equal((await (await search(headers)).json()).result[0].internalId, 'INV-000003')
+})
+
+const read = async (headers, path) => {
+  const response = await fetch(`${baseUrl}/api/v1.0${path}`, { headers })
+  return { status: response.status, body: await response.json() }
+}
+
+async function submitted(client, number) {
+  const headers = await login(client)
+  const { submissionUid, acceptedDocuments: [{ uuid }] } = await (await submit(headers, submissionOf(number))).json()
+  const result = async () => (await read(headers, `/documentsubmissions/${submissionUid}?pageSize=100`)).body
+  return { headers, submissionUid, uuid, result }
+}
+
+const validated = () => new Promise(resolve => setTimeout(resolve, VALIDATION_MS * 2))
+
+test('a document is in progress first, and then valid', async () => {
+  const { uuid, submissionUid, result } = await submitted('slow-shop', 'INV-000005')
+  const first = await result()
+  await validated()
+  const second = await result()
+
+  assert.equal(second.submissionUid, submissionUid)
+  assert.equal(second.overallStatus, 'valid')
+  assert.equal(second.documentSummary[0].uuid, uuid)
+  assert.equal(second.documentSummary[0].status, 'Valid')
+  assert.match(second.documentSummary[0].longId, /^\w+$/)
+  assert.match(second.documentSummary[0].dateTimeValidated, /^\d{4}-.*Z$/)
+  assert.equal(first.documentSummary[0].longId, null)
+})
+
+test('the clients that stand for it get an invalid document with reasons, or never a result', async () => {
+  const invalid = await submitted('invalid-all', 'INV-000006')
+  const endless = await submitted('never-validated', 'INV-000007')
+  await validated()
+
+  assert.equal((await invalid.result()).documentSummary[0].status, 'Invalid')
+  assert.equal((await invalid.result()).documentSummary[0].validationResults, undefined)
+  const { body } = await read(invalid.headers, `/documents/${invalid.uuid}/details`)
+  assert.equal(body.status, 'Invalid')
+  const step = body.validationResults.validationSteps.find(({ status }) => status === 'Invalid')
+  assert.equal(step.error.innerError[0].errorCode, 'CV317')
+
+  assert.equal((await endless.result()).overallStatus, 'in progress')
+  assert.equal((await endless.result()).documentSummary[0].status, 'Submitted')
+})
+
+test('nobody else can read a document, and an unknown one is not found', async () => {
+  const { headers, submissionUid, uuid } = await submitted('shop', 'INV-000008')
+  const other = await login('other-shop')
+
+  for (const [who, path] of [
+    [other, `/documentsubmissions/${submissionUid}`], [other, `/documents/${uuid}/details`],
+    [headers, '/documentsubmissions/UNKNOWN'], [headers, '/documents/UNKNOWN/details'],
+  ]) {
+    assert.equal((await read(who, path)).status, 404)
+  }
+  assert.equal((await read({}, `/documents/${uuid}/details`)).status, 401)
 })
 
 test('answers mistakes and too many requests', async () => {

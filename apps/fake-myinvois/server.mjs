@@ -2,6 +2,8 @@
 // https://sdk.myinvois.hasil.gov.my/api/07-login-as-taxpayer-system/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/
 // https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/
+// https://sdk.myinvois.hasil.gov.my/einvoicingapi/08-get-document-details/
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
@@ -18,6 +20,11 @@ const CLIENT_ID_WHEN_REJECTED = 'reject-all'
 const CLIENT_ID_WHEN_BUSY = 'too-busy'
 // Keeps the document, but the answer never arrives.
 const CLIENT_ID_WHEN_ANSWER_IS_LOST = 'lost-answer'
+// These get their documents accepted, and then found invalid or never looked at.
+const CLIENT_ID_WHEN_INVALID = 'invalid-all'
+const CLIENT_ID_WHEN_NEVER_VALIDATED = 'never-validated'
+// Longer than the first check of the app, so that an invoice can be seen while it is submitted.
+const VALIDATION_MS = 8000
 const BUSY_SECONDS = 120
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000
 const REQUIRED_FIELDS = ['client_id', 'client_secret', 'grant_type']
@@ -115,7 +122,7 @@ async function handleSubmission(request, response, client, store) {
   const accepted = submitted.filter(isAccepted).map(({ codeNumber, invoice }) => ({ codeNumber, invoice, uuid: newId() }))
   store.bodies.set(key, Date.now())
   store.documents.push(...accepted.map(({ codeNumber, invoice, uuid }) => ({
-    client, uuid, submissionUid, internalId: codeNumber, status: 'Submitted',
+    client, uuid, submissionUid, internalId: codeNumber, receivedAt: Date.now(), longId: newId() + newId(),
     dateTimeIssued: `${invoice.IssueDate[0]._}T${invoice.IssueTime[0]._}`,
   })))
 
@@ -135,6 +142,57 @@ async function handleSubmission(request, response, client, store) {
   })
 }
 
+/** What LHDN says about a document now. The reasons of an invalid one are only in its details. */
+function viewOf({ client, receivedAt, longId, ...document }, validationMs) {
+  const validatedAt = receivedAt + validationMs
+  const isDone = client !== CLIENT_ID_WHEN_NEVER_VALIDATED && Date.now() >= validatedAt
+  const result = client === CLIENT_ID_WHEN_INVALID ? 'Invalid' : 'Valid'
+  const status = isDone ? result : 'Submitted'
+  return {
+    ...document, status,
+    longId: status === 'Valid' ? longId : null,
+    dateTimeValidated: isDone ? new Date(validatedAt).toISOString() : null,
+  }
+}
+
+function validationResultsOf(status) {
+  const wrongState = {
+    errorCode: 'Error04', error: 'Step04-Invalid Code Field Validator',
+    innerError: [{ errorCode: 'CV317', error: 'The fake server finds this document invalid on purpose', innerError: null }],
+  }
+  return {
+    status,
+    validationSteps: [
+      { name: 'Step03-Core Fields Validator', status: status === 'Submitted' ? status : 'Valid' },
+      { name: 'Step04-Code Field Validator', status, ...(status === 'Invalid' && { error: wrongState }) },
+    ],
+  }
+}
+
+function handleSubmissionResult(submissionUid, response, client, store) {
+  const documentSummary = store.documents
+    .filter(item => item.client === client && item.submissionUid === submissionUid)
+    .map(item => viewOf(item, store.validationMs))
+  if (!documentSummary.length) {
+    return sendError(response, 404, 'NotFound', 'There is no such submission')
+  }
+  // The app sends one document at a time, so all of them have the same status here.
+  const [{ status }] = documentSummary
+  return sendJson(response, 200, {
+    submissionUid, documentCount: documentSummary.length, documentSummary,
+    overallStatus: status === 'Submitted' ? 'in progress' : status.toLowerCase(),
+  })
+}
+
+function handleDetails(uuid, response, client, store) {
+  const found = store.documents.find(item => item.client === client && item.uuid === uuid)
+  if (!found) {
+    return sendError(response, 404, 'NotFound', 'There is no such document')
+  }
+  const document = viewOf(found, store.validationMs)
+  return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status) })
+}
+
 function handleSearch(url, response, client, store) {
   const from = url.searchParams.get('issueDateFrom')
   const to = url.searchParams.get('issueDateTo')
@@ -143,7 +201,7 @@ function handleSearch(url, response, client, store) {
   }
   const result = store.documents
     .filter(item => item.client === client && item.dateTimeIssued >= from && item.dateTimeIssued <= to)
-    .map(({ client: _, ...item }) => item)
+    .map(item => viewOf(item, store.validationMs))
   return sendJson(response, 200, { result, metadata: { totalPages: 1, totalCount: result.length } })
 }
 
@@ -153,7 +211,10 @@ async function handle(request, response, store) {
   if (route === 'POST /connect/token') {
     return handleToken(request, response)
   }
-  if (!['POST /api/v1.0/documentsubmissions', 'GET /api/v1.0/documents/search'].includes(route)) {
+  const submissionUid = route.match(/^GET \/api\/v1\.0\/documentsubmissions\/(\w+)$/)?.[1]
+  const detailsOf = route.match(/^GET \/api\/v1\.0\/documents\/(\w+)\/details$/)?.[1]
+  const isKnown = ['POST /api/v1.0/documentsubmissions', 'GET /api/v1.0/documents/search'].includes(route)
+  if (!isKnown && !submissionUid && !detailsOf) {
     return sendJson(response, 404, { error: 'not_found' })
   }
 
@@ -161,13 +222,19 @@ async function handle(request, response, store) {
   if (!client) {
     return sendError(response, 401, 'Unauthorized', 'A token is required')
   }
+  if (submissionUid) {
+    return handleSubmissionResult(submissionUid, response, client, store)
+  }
+  if (detailsOf) {
+    return handleDetails(detailsOf, response, client, store)
+  }
   return request.method === 'POST'
     ? handleSubmission(request, response, client, store)
     : handleSearch(url, response, client, store)
 }
 
-export function createFakeMyInvois() {
-  const store = { documents: [], bodies: new Map() }
+export function createFakeMyInvois({ validationMs = VALIDATION_MS } = {}) {
+  const store = { validationMs, documents: [], bodies: new Map() }
 
   return createServer((request, response) => {
     handle(request, response, store).catch((error) => {

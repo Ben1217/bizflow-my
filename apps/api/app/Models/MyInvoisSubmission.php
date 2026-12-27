@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 /**
- * One attempt to get an invoice to LHDN. Only SubmitToMyInvois writes it.
+ * One attempt to get an invoice to LHDN. SubmitToMyInvois writes it, and CheckValidation once LHDN accepted it.
  *
  * @property SubmissionStatus $status
  * @property Carbon $issued_at the moment of issue in the document
@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $retry_at
  * @property SubmissionProblem|null $problem
  * @property Carbon|null $answered_at
+ * @property Carbon|null $validated_at
  * @property list<array{code: string|null, message: string}>|null $errors
  */
 class MyInvoisSubmission extends Model
@@ -41,6 +42,7 @@ class MyInvoisSubmission extends Model
             'retry_at' => 'datetime',
             'problem' => SubmissionProblem::class,
             'answered_at' => 'datetime',
+            'validated_at' => 'datetime',
             'errors' => 'encrypted:array',
         ];
     }

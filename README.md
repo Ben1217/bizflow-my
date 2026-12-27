@@ -107,8 +107,10 @@ A PDF takes a few seconds on Windows, because Docker reads the fonts slowly from
 - Issued invoices are sent to LHDN in the background, never twice, and the invoice page shows whether LHDN received or
   rejected them. When LHDN's answer stays unclear, the invoice requires reconciliation and only the user can have it sent
   again. In development they go to the fake server
+- LHDN's result for each submitted invoice: valid, or invalid with the reasons. The app asks for it by itself for a day, and
+  the invoice page has a button that asks at once
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: LHDN's answer whether an invoice is valid, its QR code, checking a TIN, cancelling an invoice, credit and
-debit notes, a dashboard, a screen for the audit log, and login with roles.
+Not built yet: LHDN's QR code, checking a TIN, correcting an invalid invoice, cancelling an invoice, credit and debit
+notes, a dashboard, a screen for the audit log, and login with roles.
