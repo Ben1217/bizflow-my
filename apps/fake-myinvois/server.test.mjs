@@ -186,3 +186,19 @@ test('answers mistakes and too many requests', async () => {
   assert.equal(busy.status, 429)
   assert.equal(busy.headers.get('Retry-After'), '120')
 })
+
+test('checks whether a TIN belongs to an ID', async () => {
+  const check = async (tin, query, client = 'any-id') => fetch(`${baseUrl}/api/v1.0/taxpayer/validate/${tin}?${query}`, { headers: await login(client) })
+  const id = 'idType=BRN&idValue=201901234567'
+
+  assert.equal((await check('C2584563200', id)).status, 200)
+  assert.equal((await check('C4040404040', id)).status, 404)
+  assert.equal((await check('C4000000000', id)).status, 400)
+  assert.equal((await check('C2584563200', 'idType=OTHER&idValue=1')).status, 400)
+  assert.equal((await check('C2584563200', 'idType=BRN')).status, 400)
+  assert.equal((await fetch(`${baseUrl}/api/v1.0/taxpayer/validate/C2584563200?${id}`)).status, 401)
+
+  const busy = await check('C2584563200', id, 'too-busy')
+  assert.equal(busy.status, 429)
+  assert.equal(busy.headers.get('Retry-After'), '120')
+})

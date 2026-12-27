@@ -82,6 +82,8 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   version: number
   issue_date: string | null
   customer_name: string | null
+  // Only on a draft: what the user should know about the TIN before issuing.
+  customer_tin_warning?: string | null
   // Missing on a draft.
   seller?: InvoicePartyDetails
   buyer?: InvoicePartyDetails

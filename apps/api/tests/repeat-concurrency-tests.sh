@@ -7,5 +7,5 @@ for run in 1 2 3 4 5 6 7 8 9 10; do
     echo "Run $run of 10"
     ./vendor/bin/pest tests/Feature/IssueConcurrencyTest.php tests/Feature/PaymentConcurrencyTest.php \
         tests/Feature/AccessTokenConcurrencyTest.php tests/Feature/SubmitConcurrencyTest.php \
-        tests/Feature/ValidationConcurrencyTest.php
+        tests/Feature/ValidationConcurrencyTest.php tests/Feature/CheckTinConcurrencyTest.php
 done

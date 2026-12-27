@@ -39,6 +39,14 @@ function customer(array $changes = []): array
     ];
 }
 
+// What the app adds to a customer whose TIN was never checked.
+const TIN_NOT_CHECKED = [
+    'tin_status' => 'not_checked',
+    'tin_checked_at' => null,
+    'tin_advice' => null,
+    'tin_check_obstacle' => 'Connect this company to MyInvois first.',
+];
+
 beforeEach(function () {
     config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
     $this->company = Company::factory()->create();
@@ -52,7 +60,7 @@ test('creates a customer in the current company with a TIN that is not checked',
     $response = $this->postJson($this->url, customer())->assertCreated();
 
     $id = $response->json('data.id');
-    $response->assertExactJson(['data' => ['id' => $id, 'tin_status' => 'not_checked', ...customer()]]);
+    $response->assertExactJson(['data' => ['id' => $id, ...TIN_NOT_CHECKED, ...customer()]]);
     $this->assertDatabaseHas('customers', [
         'id' => $id,
         'company_id' => $this->company->id,
@@ -63,7 +71,8 @@ test('creates a customer in the current company with a TIN that is not checked',
 
 test('shows, replaces and deletes a customer', function () {
     $id = customerIn($this->company)->id;
-    $saved = ['data' => ['id' => $id, 'tin_status' => 'not_checked', ...customer(['is_general_public' => true])]];
+    $saved = ['data' => ['id' => $id, ...TIN_NOT_CHECKED,
+        'tin_check_obstacle' => 'LHDN does not check the TIN of the general public.', ...customer(['is_general_public' => true])]];
 
     $this->putJson("{$this->url}/{$id}", customer(['is_general_public' => true]))->assertOk()->assertExactJson($saved);
     $this->getJson("{$this->url}/{$id}")->assertOk()->assertExactJson($saved);
@@ -127,6 +136,7 @@ test('rejects an invalid field and saves nothing', function (string $field, mixe
     'country name instead of code' => ['country_code', 'Malaysia'],
     'missing general public flag' => ['is_general_public', null],
     'TIN status set by hand' => ['tin_status', 'valid'],
+    'time of the TIN check set by hand' => ['tin_checked_at', '2026-12-27'],
     'company set by hand' => ['company_id', 'another-company'],
 ]);
 

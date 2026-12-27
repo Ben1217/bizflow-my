@@ -3,6 +3,7 @@
 namespace App\Invoicing;
 
 use App\Enums\TaxType;
+use App\Enums\TinStatus;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\SalesDocument;
@@ -76,7 +77,20 @@ class MissingInvoiceDetails
             : [
                 ...$this->emptyFields($customer, 'customer', 'the customer', self::CUSTOMER_FIELDS),
                 ...$this->wrongFields($customer, 'customer', 'the customer'),
+                ...$this->refusedTin($customer),
             ];
+    }
+
+    /**
+     * A TIN that was not checked is only a warning, so that invoices go on while LHDN is down.
+     *
+     * @return array<string, string>
+     */
+    private function refusedTin(Customer $customer): array
+    {
+        return $customer->tin_status === TinStatus::Invalid && filled($customer->tin)
+            ? ['customer.tin' => 'The TIN and the ID of the customer do not match the records of LHDN. Correct them and check the TIN again.']
+            : [];
     }
 
     /**

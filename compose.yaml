@@ -62,7 +62,7 @@ services:
       - "127.0.0.1:8025:8025"
     restart: unless-stopped
 
-  # Fake LHDN MyInvois server: login, submit, search and results. The details for its mistakes are in server.mjs.
+  # Fake LHDN MyInvois server: login, TIN check, submit, search and results. The details for its mistakes are in server.mjs.
   fake-myinvois:
     image: node:22-alpine
     working_dir: /app

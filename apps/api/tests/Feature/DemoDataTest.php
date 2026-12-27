@@ -94,10 +94,11 @@ test('every demo record could also be saved through its form', function (string 
     $url = '/api/companies/'.demoCompany()->id."/{$records}";
 
     $ids = DB::table($records)->pluck('id');
+    $onlyShown = array_flip(['id', 'tin_status', 'tin_checked_at', 'tin_advice', 'tin_check_obstacle']);
 
     expect($ids)->not->toBeEmpty();
     foreach ($ids as $id) {
         $record = $this->getJson("{$url}/{$id}")->assertOk()->json('data');
-        $this->putJson("{$url}/{$id}", array_diff_key($record, ['id' => true, 'tin_status' => true]))->assertOk();
+        $this->putJson("{$url}/{$id}", array_diff_key($record, $onlyShown))->assertOk();
     }
 })->with(['customers', 'products']);

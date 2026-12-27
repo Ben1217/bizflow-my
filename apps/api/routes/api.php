@@ -27,6 +27,8 @@ Route::middleware('auth')->group(function () {
 
         Route::apiResource('tax-rates', TaxRateController::class)->parameter('tax-rates', 'taxRate');
         Route::apiResource('customers', CustomerController::class);
+        // Limited in CheckTin, because LHDN counts the checks of all users together.
+        Route::post('customers/{customer}/check-tin', [CustomerController::class, 'checkTin']);
         Route::apiResource('products', ProductController::class);
         Route::apiResource('products.stock-movements', StockMovementController::class)->only(['index', 'store']);
         Route::apiResource('invoices', InvoiceController::class);

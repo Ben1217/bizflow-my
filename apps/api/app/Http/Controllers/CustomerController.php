@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\CheckTin;
 use App\Http\Requests\SaveCustomerRequest;
 use App\Http\Resources\CustomerListResource;
 use App\Http\Resources\CustomerResource;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Attributes\Controllers\Authorize;
+use Illuminate\Support\Facades\DB;
 
 class CustomerController extends Controller
 {
@@ -53,9 +55,21 @@ class CustomerController extends Controller
     #[Authorize('update', 'customer')]
     public function update(SaveCustomerRequest $request, Company $company, Customer $customer): CustomerResource
     {
-        $customer->update($request->validated());
+        // Read again and locked, because a check of the old TIN may have finished since, and its result must not stay.
+        $updated = DB::transaction(function () use ($request, $customer): Customer {
+            $current = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            $current->update($request->validated());
 
-        return new CustomerResource($customer);
+            return $current;
+        });
+
+        return new CustomerResource($updated);
+    }
+
+    #[Authorize('update', 'customer')]
+    public function checkTin(Company $company, Customer $customer, CheckTin $checkTin): CustomerResource
+    {
+        return new CustomerResource($checkTin->handle($customer));
     }
 
     #[Authorize('delete', 'customer')]

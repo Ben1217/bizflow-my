@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { CustomerFields } from '~/components/CustomerForm.vue'
+import type { SavedCustomer } from '~/components/CustomerForm.vue'
 
 const HTTP_NOT_FOUND = 404
 
 const paths = useCompanyPaths()
 const id = String(useRoute().params.customer)
-const { data, error, refresh } = useFetch<{ data: CustomerFields }>(
+const { data, error, refresh } = useFetch<{ data: SavedCustomer }>(
   `${paths.api}/customers/${encodeURIComponent(id)}`,
 )
 
@@ -37,7 +37,6 @@ useSeoMeta({ title: 'Edit customer - InvoiceDesk' })
     </p>
     <CustomerForm
       v-else
-      :id="id"
       :initial="data.data"
     />
   </section>

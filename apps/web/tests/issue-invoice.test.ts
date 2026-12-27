@@ -277,6 +277,18 @@ const unprintable = [
   { field: 'lines.0.description', message: 'Line 1, description: “😀”' },
 ]
 
+test('warns about a TIN that was not checked, and still lets the user issue', async () => {
+  handlers.show.mockReturnValue({ data: { ...draft, customer_tin_warning: 'The TIN of this customer was not checked with LHDN.' } })
+  const page = await openPage()
+  await openDialog(page)
+
+  expect(page.get('dialog').text()).toContain('Warning: The TIN of this customer was not checked with LHDN.')
+  expect(page.findAll('dialog a').map(link => link.text())).toEqual(['Open the customer'])
+
+  await button(page, 'Issue anyway').trigger('click')
+  await vi.waitFor(() => expect(page.get('h1').text()).toBe('Invoice INV-000001'))
+})
+
 test('warns about text that the PDF cannot print, and still lets the user issue', async () => {
   handlers.checkText.mockReturnValue({ data: unprintable })
   const page = await openPage()

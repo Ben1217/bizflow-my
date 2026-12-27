@@ -64,7 +64,8 @@ export function useRecordRequests(noun: string) {
         hasConflict.value = true
       }
       else if (response.status === HTTP_TOO_MANY_REQUESTS) {
-        requestError.value = 'Too many attempts. Wait a minute and try again.'
+        const seconds = Number(response.headers.get('Retry-After'))
+        requestError.value = `Too many attempts. ${seconds > 0 ? `Wait ${seconds} seconds` : 'Wait a minute'} and try again.`
       }
       else if (response.status === HTTP_BAD_GATEWAY && response._data?.message) {
         // Another service such as LHDN did not answer, and the message says which one.
