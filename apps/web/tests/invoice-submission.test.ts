@@ -13,7 +13,7 @@ const party = {
   name: 'Kedai Maju', tin: 'C2584563200', sst_number: null, phone: '+60123456789', email: null, address_line_1: '12 Jalan Besar',
   address_line_2: null, address_line_3: null, postcode: '50480', city: 'Kuala Lumpur', state: '14', country_code: 'MYS',
 }
-const waiting = { is_connected: true, uuid: null, submitted_at: null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null }
+const waiting = { is_connected: true, uuid: null as string | null, submitted_at: null as string | null, validated_at: null as string | null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null }
 
 function invoiceWith(status: string, lhdn: Partial<typeof waiting> = {}) {
   return {
@@ -24,11 +24,15 @@ function invoiceWith(status: string, lhdn: Partial<typeof waiting> = {}) {
     payment_status: 'unpaid', amount_paid: '0.00', balance: '1080.00', payments: [], lhdn: { ...waiting, ...lhdn },
   }
 }
-const submitted = invoiceWith('submitted', { uuid: 'F9D425P6DS7D8IU', submitted_at: '2026-12-27T02:00:00.000000Z' })
+const submittedWith = (lhdn: Partial<typeof waiting> = {}, status = 'submitted') =>
+  invoiceWith(status, { uuid: 'F9D425P6DS7D8IU', submitted_at: '2026-12-27T02:00:00.000000Z', ...lhdn })
+const submitted = submittedWith()
+const validInvoice = (validatedAt: string | null = '2026-12-27T02:00:03.000000Z') => submittedWith({ validated_at: validatedAt }, 'valid')
 
-const handlers = { show: vi.fn<(event: H3Event) => unknown>(), send: vi.fn<(event: H3Event) => unknown>() }
+const handlers = { show: vi.fn<(event: H3Event) => unknown>(), send: vi.fn<(event: H3Event) => unknown>(), check: vi.fn<(event: H3Event) => unknown>() }
 registerEndpoint(apiPath, { method: 'GET', handler: event => handlers.show(event) })
 registerEndpoint(`${apiPath}/send`, { method: 'POST', handler: event => handlers.send(event) })
+registerEndpoint(`${apiPath}/check`, { method: 'POST', handler: event => handlers.check(event) })
 registerEndpoint(`/api${companyPath}/tax-rates`, {
   method: 'GET', handler: () => ({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } }),
 })
@@ -53,6 +57,7 @@ beforeEach(() => {
   clearNuxtData()
   handlers.show.mockReset()
   handlers.send.mockReset()
+  handlers.check.mockReset()
 })
 
 afterEach(() => {
@@ -60,13 +65,75 @@ afterEach(() => {
   mounted = undefined
 })
 
-test('a submitted invoice shows the ID of LHDN, and cannot be sent again', async () => {
-  const page = await openPage(submitted)
+test.each([
+  [{ retry_at: '2026-12-27T02:01:00.000000Z' }, 'has not said yet whether it is valid. The app asks again by itself at'],
+  [{}, 'The app no longer asks by itself.'],
+  [{ problem: 'unavailable', retry_at: '2026-12-27T02:01:00.000000Z' }, 'gave no clear answer about whether it is valid. The app asks again by itself at'],
+  [{ problem: 'unavailable' }, 'gave no clear answer about whether it is valid. The app no longer asks by itself.'],
+  [{ problem: 'reasons_missing', retry_at: '2026-12-27T02:01:00.000000Z' }, 'LHDN says that this invoice is invalid, but the reasons could not be loaded yet.'],
+  [{ problem: 'login_refused' }, 'refused the login details'],
+  [{ problem: 'cancelled' }, 'was cancelled on the website of LHDN'],
+  [{ problem: 'unexpected' }, 'something went wrong in this app'],
+])('a submitted invoice with %j says what is known, and cannot be sent again', async (lhdn, text) => {
+  const page = await openPage(submittedWith(lhdn))
 
   expect(page.get('.details').text()).toContain('Submitted')
   expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
-  expect(section(page).text()).toContain('That does not mean yet that it is valid.')
+  expect(section(page).text().replace(/\s+/g, ' ')).toContain(text)
+  expect(section(page).find('a').exists()).toBe('problem' in lhdn && lhdn.problem === 'login_refused')
+  expect(names(page)).toEqual(['Check with LHDN'])
+})
+
+test('a submitted invoice of a company without a connection links to the page that makes one', async () => {
+  const page = await openPage(submittedWith({ is_connected: false }))
+
+  expect(section(page).get('a').attributes('href')).toBe(`${companyPath}/myinvois`)
+  expect(section(page).text()).toContain('so the app cannot ask LHDN')
   expect(names(page)).toEqual([])
+})
+
+test.each(['2026-12-27T02:00:03.000000Z', null])('a valid invoice says so, validated at %s', async (validatedAt) => {
+  const page = await openPage(validInvoice(validatedAt))
+
+  expect(page.get('.details').text()).toContain('Valid')
+  expect(section(page).text()).toContain('LHDN confirmed that this invoice is valid')
+  expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
+  expect(section(page).text()).not.toContain('Invalid Date')
+  expect(names(page)).toEqual([])
+})
+
+test('an invalid invoice shows each reason, and cannot be sent again', async () => {
+  const page = await openPage(submittedWith({ errors: [{ code: 'CV317', message: 'Wrong state' }, { code: null, message: 'Wrong TIN' }] }, 'invalid'))
+
+  expect(page.get('.details').text()).toContain('Invalid')
+  expect(section(page).findAll('li').map(item => item.text().replace(/\s+/g, ' '))).toEqual(['Wrong state (CV317)', 'Wrong TIN'])
+  expect(section(page).text()).toContain('LHDN document ID: F9D425P6DS7D8IU')
+  expect(names(page)).toEqual([])
+})
+
+test('asks LHDN for the result, and shows it', async () => {
+  const page = await openPage(submitted)
+  handlers.check.mockReturnValue({ data: submitted })
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).get('[role="status"]').text()).toBe('There is no result yet.'))
+
+  handlers.check.mockReturnValue({ data: validInvoice() })
+  await buttons(page)[0]!.trigger('click')
+
+  await vi.waitFor(() => expect(section(page).text()).toContain('LHDN confirmed that this invoice is valid'))
+  expect(section(page).get('[role="status"]').text()).toBe('The status has changed.')
+  expect(document.activeElement?.id).toBe('lhdn-heading')
+  expect(handlers.send).not.toHaveBeenCalled()
+})
+
+test('says why LHDN could not be asked', async () => {
+  const page = await openPage(submitted)
+  handlers.check.mockImplementation(failWith(409, { message: 'Connect this company to MyInvois first.' }))
+
+  await buttons(page)[0]!.trigger('click')
+
+  await vi.waitFor(() => expect(section(page).get('[role="alert"]').text()).toBe('Connect this company to MyInvois first.'))
+  expect(buttons(page)[0]!.attributes('disabled')).toBeUndefined()
 })
 
 test('a rejected invoice shows each reason, and can be sent again', async () => {

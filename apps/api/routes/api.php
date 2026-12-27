@@ -33,6 +33,8 @@ Route::middleware('auth')->group(function () {
         Route::post('invoices/{invoice}/duplicate', [InvoiceController::class, 'duplicate']);
         Route::post('invoices/{invoice}/issue', [InvoiceController::class, 'issue']);
         Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->middleware('throttle:30,1');
+        // LHDN asks for a few seconds between checks. The name keeps this limit apart from the others.
+        Route::post('invoices/{invoice}/check', [InvoiceController::class, 'check'])->middleware('throttle:12,1,check-validation');
         Route::get('invoices/{invoice}/unprintable-text', UnprintableTextController::class);
         Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);

@@ -34,6 +34,28 @@ const reconciliationText = computed(() => {
   return `The app sent this invoice, but could not find out whether LHDN received it.${next}`
 })
 
+const resultText = computed(() => {
+  const next = submission.retry_at
+    ? `The app asks again by itself at ${formatDateTime(submission.retry_at)}.`
+    : 'The app no longer asks by itself.'
+  switch (submission.problem) {
+    case 'login_refused':
+      return 'LHDN refused the login details of this company, so the app cannot ask for the result. Replace them, and then check again.'
+    case 'cancelled':
+      return 'This invoice was cancelled on the website of LHDN.'
+    case 'unexpected':
+      return 'The result is not known, because something went wrong in this app. Try to check it again.'
+    case 'reasons_missing':
+      return `LHDN says that this invoice is invalid, but the reasons could not be loaded yet. ${next}`
+    case 'unavailable':
+      return `LHDN gave no clear answer about whether it is valid. ${next}`
+    default:
+      return `LHDN has not said yet whether it is valid. ${next}`
+  }
+})
+
+const isWithLhdn = computed(() => ['submitted', 'valid', 'invalid'].includes(invoice.status))
+
 async function show(changed: Invoice, text: string) {
   emit('updated', changed)
   message.value = text
@@ -48,6 +70,15 @@ async function send() {
   if (response?.body) {
     const { data } = response.body
     await show(data, data.status === 'queued' ? 'The invoice is being sent. Check the status in a moment.' : '')
+  }
+}
+
+async function askLhdn() {
+  message.value = ''
+  const response = await request<{ data: Invoice }>(`${invoiceUrl}/check`, 'POST', undefined, { action: 'checked' })
+  if (response?.body) {
+    const { data } = response.body
+    await show(data, data.status === invoice.status ? 'There is no result yet.' : 'The status has changed.')
   }
 }
 
@@ -88,10 +119,46 @@ async function check() {
       {{ requestError }}
     </p>
 
-    <template v-if="invoice.status === 'submitted'">
-      <p v-if="submission.submitted_at">
-        LHDN received this invoice on {{ formatDateTime(submission.submitted_at) }}. That does not mean yet that it is valid.
+    <template v-if="isWithLhdn">
+      <p v-if="invoice.status === 'valid'">
+        LHDN confirmed that this invoice is valid<template v-if="submission.validated_at">
+          on {{ formatDateTime(submission.validated_at) }}
+        </template>.
       </p>
+      <template v-else-if="invoice.status === 'invalid'">
+        <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again:</p>
+        <InvoiceSubmissionErrors :errors="submission.errors" />
+      </template>
+      <template v-else>
+        <p v-if="submission.submitted_at">
+          LHDN received this invoice on {{ formatDateTime(submission.submitted_at) }}.
+        </p>
+        <p v-if="submission.is_connected">
+          {{ resultText }}
+        </p>
+        <p v-else>
+          This company is not connected to MyInvois, so the app cannot ask LHDN whether the invoice is valid.
+        </p>
+        <NuxtLink
+          v-if="!submission.is_connected || submission.problem === 'login_refused'"
+          :to="`${paths.page}/myinvois`"
+          class="link"
+        >
+          MyInvois connection
+        </NuxtLink>
+        <div
+          v-if="submission.is_connected"
+          class="actions"
+        >
+          <button
+            type="button"
+            :disabled="isPending"
+            @click="askLhdn"
+          >
+            Check with LHDN
+          </button>
+        </div>
+      </template>
       <p class="document-id">
         LHDN document ID: {{ submission.uuid }}
       </p>
@@ -99,16 +166,7 @@ async function check() {
     <template v-else>
       <template v-if="invoice.status === 'rejected'">
         <p>LHDN rejected this invoice:</p>
-        <ul class="errors">
-          <li
-            v-for="(error, index) in submission.errors"
-            :key="index"
-          >
-            {{ error.message }}<template v-if="error.code">
-              ({{ error.code }})
-            </template>
-          </li>
-        </ul>
+        <InvoiceSubmissionErrors :errors="submission.errors" />
       </template>
       <template v-else-if="invoice.status === 'needs_reconciliation'">
         <p>{{ reconciliationText }}</p>
@@ -162,8 +220,7 @@ async function check() {
   flex-wrap: wrap;
 }
 
-.document-id,
-.errors {
+.document-id {
   overflow-wrap: anywhere;
 }
 </style>

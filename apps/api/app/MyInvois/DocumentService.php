@@ -2,6 +2,7 @@
 
 namespace App\MyInvois;
 
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -11,9 +12,11 @@ use Illuminate\Support\Str;
 use SensitiveParameter;
 
 /**
- * Sends documents to LHDN and looks for them there:
+ * Sends documents to LHDN, looks for them there and asks whether they are valid:
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/ (read 2026-12-27)
  * https://sdk.myinvois.hasil.gov.my/einvoicingapi/09-search-documents/ (read 2026-12-27)
+ * https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/ (read 2026-12-27)
+ * https://sdk.myinvois.hasil.gov.my/einvoicingapi/08-get-document-details/ (read 2026-12-27)
  */
 class DocumentService
 {
@@ -25,7 +28,8 @@ class DocumentService
 
     private const MOST_ERRORS = 50;
 
-    private const LONGEST_MESSAGE = 1000;
+    // Encryption makes the errors almost twice as long, and all of them must fit into 64 KB.
+    private const LONGEST_MESSAGE = 500;
 
     private const PAGE_SIZE = 100;
 
@@ -35,6 +39,9 @@ class DocumentService
     private const REFUSALS = [400, 403, 413, 422];
 
     private const DATE_FORMAT = 'Y-m-d\TH:i:s\Z';
+
+    // MyInvois started in 2024. An earlier time is only how LHDN writes "none".
+    private const FIRST_YEAR = 2024;
 
     public function submit(#[SensitiveParameter] string $token, string $document, string $number): Answer
     {
@@ -95,6 +102,112 @@ class DocumentService
 
         // It could be on another page, and "not found" must never be a guess.
         return $response->json('metadata.totalPages') > 1 ? Answer::unknown() : Answer::notFound();
+    }
+
+    /**
+     * The submission tells the status, and LHDN wants the details to be used only for the reasons.
+     *
+     * @param  string|null  $submissionUid  null when LHDN never told it
+     */
+    public function validation(#[SensitiveParameter] string $token, ?string $submissionUid, string $documentUuid): Validation
+    {
+        if ($submissionUid === null) {
+            return $this->details($token, $documentUuid);
+        }
+
+        $response = $this->read($token, '/documentsubmissions/'.rawurlencode($submissionUid), ['pageSize' => self::PAGE_SIZE]);
+        if (! $response instanceof Response) {
+            return $response;
+        }
+
+        $document = $this->itemAbout($documentUuid, $response->json('documentSummary'), 'uuid');
+        if ($document === null && $response->json('overallStatus') === 'in progress') {
+            return new Validation(ValidationKind::InProgress);
+        }
+        if (($document['status'] ?? null) !== 'Invalid') {
+            return $this->validationIn($document ?? []);
+        }
+
+        $details = $this->details($token, $documentUuid);
+
+        return $details->kind === ValidationKind::Unknown
+            ? new Validation(ValidationKind::InvalidWithoutReasons, retryAfter: $details->retryAfter)
+            : $details;
+    }
+
+    private function details(#[SensitiveParameter] string $token, string $documentUuid): Validation
+    {
+        $response = $this->read($token, '/documents/'.rawurlencode($documentUuid).'/details');
+        if (! $response instanceof Response) {
+            return $response;
+        }
+
+        $document = $response->json();
+
+        return $this->validationIn(is_array($document) && ($document['uuid'] ?? null) === $documentUuid ? $document : []);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @return Response|Validation the answer, or what it means that there is none
+     */
+    private function read(#[SensitiveParameter] string $token, string $path, array $query = []): Response|Validation
+    {
+        try {
+            $response = $this->request($token)->get(ServerAddress::of('api_url').self::PATH.$path, $query);
+        } catch (ConnectionException) {
+            return new Validation(ValidationKind::Unknown);
+        }
+
+        return match (true) {
+            $response->successful() => $response,
+            $response->status() === 401 => new Validation(ValidationKind::TokenRefused),
+            default => new Validation(ValidationKind::Unknown, retryAfter: $this->retryAfter($response)),
+        };
+    }
+
+    /**
+     * @param  array<mixed>  $document
+     */
+    private function validationIn(array $document): Validation
+    {
+        $validatedAt = $this->moment($document['dateTimeValidated'] ?? null);
+
+        return match ($document['status'] ?? null) {
+            'Submitted' => new Validation(ValidationKind::InProgress),
+            'Valid' => new Validation(ValidationKind::Valid, $validatedAt, longId: $this->text($document['longId'] ?? null)),
+            'Invalid' => new Validation(ValidationKind::Invalid, $validatedAt, errors: $this->stepErrors($document)),
+            'Cancelled' => new Validation(ValidationKind::Cancelled),
+            default => new Validation(ValidationKind::Unknown),
+        };
+    }
+
+    /**
+     * @param  array<mixed>  $document
+     * @return list<array{code: string|null, message: string}>
+     */
+    private function stepErrors(array $document): array
+    {
+        $steps = data_get($document, 'validationResults.validationSteps');
+        $errors = [];
+        foreach (is_array($steps) ? $steps : [] as $step) {
+            if (is_array($step) && ($step['status'] ?? null) === 'Invalid') {
+                $errors = [...$errors, ...$this->errors($step['error'] ?? null)];
+            }
+        }
+
+        return $errors === [] ? $this->errors(null) : array_slice($errors, 0, self::MOST_ERRORS);
+    }
+
+    private function moment(mixed $value): ?CarbonInterface
+    {
+        // LHDN may add fractions of a second, which are not needed.
+        if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?=(\.\d+)?Z$)/', $value, $matches)) {
+            return null;
+        }
+        $moment = CarbonImmutable::createFromFormat('Y-m-d\TH:i:s', $matches[0], 'UTC');
+
+        return $moment !== null && $moment->year >= self::FIRST_YEAR && $moment->isBefore(now()->addDay()) ? $moment : null;
     }
 
     private function request(#[SensitiveParameter] string $token): PendingRequest
