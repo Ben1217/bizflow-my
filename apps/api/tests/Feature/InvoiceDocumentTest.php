@@ -182,13 +182,16 @@ test('an invoice from before the registration type was known has a business regi
 
 test('uses the fixed values of LHDN for the general public', function () {
     $customer = customerIn($this->company, ['name' => 'Walk-in Ali', 'is_general_public' => true]);
-    $document = ($this->document)(issuedIn($this->company, changes: ['customer_id' => $customer->id]));
+    $document = ($this->document)(issuedIn($this->company, changes: [
+        'customer_id' => $customer->id, 'lines' => [($this->line)(['classification_code' => '004'])],
+    ]));
 
     expect(identifiers($document, 'AccountingCustomerParty'))
         ->toBe([['TIN', 'EI00000000010'], ['BRN', 'NA'], ['SST', 'NA'], ['TTX', 'NA']])
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PartyLegalEntity.RegistrationName'))->toBe('General Public')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.Contact.Telephone'))->toBe('NA')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.AddressLine.Line'))->toBe('NA')
+        ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.CityName'))->toBe('NA')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.CountrySubentityCode'))->toBe('17');
 });
 

@@ -41,6 +41,8 @@ class Product extends Model
         '041', '042', '043', '044', '045',
     ];
 
+    public const CONSOLIDATED = '004';
+
     /**
      * @return BelongsTo<TaxRate, $this>
      */

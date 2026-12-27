@@ -34,6 +34,8 @@ const CLIENT_ID_WHEN_CANCELLING_IS_LOST = 'cancel-lost-answer'
 // Any other TIN belongs to any ID.
 const TIN_WITHOUT_MATCH = 'C4040404040'
 const TIN_WITH_WRONG_FORMAT = 'C4000000000'
+const GENERAL_PUBLIC_TIN = 'EI00000000010'
+const CONSOLIDATED = '004'
 const ID_TYPES = ['NRIC', 'PASSPORT', 'BRN', 'ARMY']
 // Longer than the first check of the app, so that an invoice can be seen while it is submitted.
 const VALIDATION_MS = 8000
@@ -112,6 +114,29 @@ function readInvoice({ format, document, documentHash, codeNumber }) {
   return invoice.ID[0]._ === codeNumber ? invoice : null
 }
 
+/** Refuses an empty city, as the sandbox does although LHDN's sample of a consolidated invoice has one. */
+function cityErrorOf(invoice) {
+  const parties = { SUPPLIER: 'AccountingSupplierParty', BUYER: 'AccountingCustomerParty' }
+  const found = Object.entries(parties)
+    .find(([, party]) => invoice[party]?.[0].Party[0].PostalAddress[0].CityName[0]._ === '')
+  return found && { code: 'CF340', message: `City is required. - ${found[0]}` }
+}
+
+/** LHDN takes a buyer without an ID only when every line has the classification of a consolidated invoice. */
+function isWronglyClassified(invoice) {
+  const buyer = Object.fromEntries((invoice.AccountingCustomerParty?.[0].Party[0].PartyIdentification ?? [])
+    .map(({ ID: [{ schemeID, _ }] }) => [schemeID, _]))
+  return buyer.TIN === GENERAL_PUBLIC_TIN && [buyer.BRN, buyer.NRIC].includes('NA')
+    && invoice.InvoiceLine.some(line => line.Item[0].CommodityClassification[0].ItemClassificationCode[0]._ !== CONSOLIDATED)
+}
+
+/** Why a document is not accepted, or undefined when it is. */
+function refusalOf(invoice, client) {
+  return invoice === null || client === CLIENT_ID_WHEN_REJECTED
+    ? { code: 'CF321', message: 'The fake server rejects this document on purpose' }
+    : cityErrorOf(invoice)
+}
+
 async function handleSubmission(request, response, client, store) {
   const body = await readBody(request)
   if (client === CLIENT_ID_WHEN_BUSY) {
@@ -132,12 +157,13 @@ async function handleSubmission(request, response, client, store) {
   }
 
   const submissionUid = newId()
-  const isAccepted = ({ invoice }) => invoice !== null && client !== CLIENT_ID_WHEN_REJECTED
+  const isAccepted = ({ invoice }) => refusalOf(invoice, client) === undefined
   const accepted = submitted.filter(isAccepted).map(({ codeNumber, invoice }) => ({ codeNumber, invoice, uuid: newId() }))
   store.bodies.set(key, Date.now())
   store.documents.push(...accepted.map(({ codeNumber, invoice, uuid }) => ({
     client, uuid, submissionUid, internalId: codeNumber, receivedAt: Date.now(), longId: newId() + newId(),
     dateTimeIssued: `${invoice.IssueDate[0]._}T${invoice.IssueTime[0]._}`,
+    isMisclassified: isWronglyClassified(invoice),
   })))
 
   if (client === CLIENT_ID_WHEN_ANSWER_IS_LOST) {
@@ -146,41 +172,48 @@ async function handleSubmission(request, response, client, store) {
   return sendJson(response, 202, {
     submissionUid: accepted.length ? submissionUid : null,
     acceptedDocuments: accepted.map(({ codeNumber, uuid }) => ({ uuid, invoiceCodeNumber: codeNumber })),
-    rejectedDocuments: submitted.filter(item => !isAccepted(item)).map(({ codeNumber }) => ({
+    rejectedDocuments: submitted.filter(item => !isAccepted(item)).map(({ codeNumber, invoice }) => ({
       invoiceCodeNumber: codeNumber,
+      // As the sandbox answered on 2026-12-28, which is not the shape that LHDN documents.
       error: {
-        errorCode: 'Error03', error: 'Step03-Invalid Core Fields Validator',
-        innerError: [{ errorCode: 'CF321', error: 'The fake server rejects this document on purpose', innerError: null }],
+        code: '2', message: 'Validation Error', target: codeNumber, propertyPath: null,
+        details: [{ ...refusalOf(invoice, client), target: null, propertyPath: null, details: null }],
       },
     })),
   })
 }
 
 /** What LHDN says about a document now. The reasons of an invalid one are only in its details. */
-function viewOf({ client, receivedAt, longId, cancelledAt, cancelReason, ...document }, validationMs) {
+function viewOf({ client, receivedAt, longId, cancelledAt, cancelReason, isMisclassified, ...document }, validationMs) {
   const validatedAt = receivedAt + validationMs
   const isDone = client !== CLIENT_ID_WHEN_NEVER_VALIDATED && Date.now() >= validatedAt
-  const result = client === CLIENT_ID_WHEN_INVALID ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
+  const result = client === CLIENT_ID_WHEN_INVALID || isMisclassified ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
   const status = isDone ? result : 'Submitted'
   return {
     ...document, status,
-    longId: status === 'Valid' ? longId : null,
+    // Empty and not null for an invalid document, as in the sandbox.
+    longId: status === 'Valid' ? longId : status === 'Invalid' ? '' : null,
     dateTimeValidated: isDone ? new Date(validatedAt).toISOString() : null,
     cancelDateTime: cancelledAt ?? null,
     documentStatusReason: cancelReason ?? null,
   }
 }
 
-function validationResultsOf(status) {
+function validationResultsOf(status, isMisclassified) {
+  const wrongTaxpayer = {
+    errorCode: 'Error05', error: 'Step05-Invalid Taxpayer Profile Validator',
+    innerError: [{ errorCode: 'ERR236', error: 'Where General TIN (010) and ID Type BRN/NRIC = NA, applicable for Classification Code 004 only', innerError: null }],
+  }
   const wrongState = {
     errorCode: 'Error04', error: 'Step04-Invalid Code Field Validator',
-    innerError: [{ errorCode: 'CV317', error: 'The fake server finds this document invalid on purpose', innerError: null }],
+    innerError: [{ errorCode: 'CV317', error: isMisclassified ? 'State Code 17 should be used for Consolidated e-Invoice and non-Malaysian address only - Buyer' : 'The fake server finds this document invalid on purpose', innerError: null }],
   }
   return {
     status,
     validationSteps: [
       { name: 'Step03-Core Fields Validator', status: status === 'Submitted' ? status : 'Valid' },
       { name: 'Step04-Code Field Validator', status, ...(status === 'Invalid' && { error: wrongState }) },
+      ...(status === 'Invalid' && isMisclassified ? [{ name: 'Step05-Taxpayer Profile Validator', status, error: wrongTaxpayer }] : []),
     ],
   }
 }
@@ -196,7 +229,8 @@ function handleSubmissionResult(submissionUid, response, client, store) {
   const [{ status }] = documentSummary
   return sendJson(response, 200, {
     submissionUid, documentCount: documentSummary.length, documentSummary,
-    overallStatus: status === 'Submitted' ? 'in progress' : status.toLowerCase(),
+    // LHDN documents small letters, but the sandbox answers "Valid" and "Invalid".
+    overallStatus: status === 'Submitted' ? 'in progress' : status,
   })
 }
 
@@ -206,7 +240,7 @@ function handleDetails(uuid, response, client, store) {
     return sendError(response, 404, 'NotFound', 'There is no such document')
   }
   const document = viewOf(found, store.validationMs)
-  return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status) })
+  return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status, found.isMisclassified) })
 }
 
 function reasonIn(body) {

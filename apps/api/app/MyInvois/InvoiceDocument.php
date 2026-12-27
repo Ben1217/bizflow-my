@@ -133,7 +133,8 @@ class InvoiceDocument
                 GeneralTin::GeneralPublic->value, IdType::BusinessRegistration->value, self::NOT_APPLICABLE, null,
             ),
             'PostalAddress' => [[
-                'CityName' => $this->value(''),
+                // LHDN's sample leaves it empty, but its server then refuses the invoice with CF340.
+                'CityName' => $this->value(self::NOT_APPLICABLE),
                 'CountrySubentityCode' => $this->value(self::NO_STATE),
                 'AddressLine' => [['Line' => $this->value(self::NOT_APPLICABLE)]],
                 'Country' => $this->country(MalaysianState::COUNTRY),

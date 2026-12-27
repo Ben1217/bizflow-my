@@ -145,14 +145,18 @@ database, so nothing from development can reach LHDN.
    client ID and two client secrets. Those of production do not work here.
 2. Set `SANDBOX_NUMBER_PREFIX` in `.env`, for example to `SB1`. The first invoice is then `SB1-000001`.
 3. Run `make sandbox-up` and `make sandbox-seed`, and open <http://localhost:8081>.
-4. Enter the TIN and registration number of the sandbox taxpayer in the company profile, and connect it to MyInvois.
+4. Enter the TIN and registration number of the sandbox taxpayer in the company profile, and connect it to MyInvois. A person
+   without a registered business chooses MyKad as the registration type.
 
 Choose a new prefix whenever you reset this database. The app then counts from 1 again, and LHDN may already have those numbers.
 `make sandbox-stop` stops this copy and keeps its database.
 
 ## What works so far
 
-- Company profile
+Sending invoices was tested in LHDN's sandbox only, and never in production. An invoice from the app became valid there on
+2026-12-28. What the sandbox does differently from LHDN's documentation is in [docs/lhdn-findings.md](docs/lhdn-findings.md).
+
+- Company profile, for a registered business or a person with a MyKad
 - Tax rates, with the Malaysian SST rates as defaults
 - Customers, with search and encrypted ID numbers
 - Products, with exact prices, LHDN classification and unit codes, and a default tax rate
@@ -165,7 +169,7 @@ Choose a new prefix whenever you reset this database. The app then counts from 1
   when it cannot print some of the text, such as Tamil, Jawi or emoji
 - Payments, in parts or in full, which can be voided but never edited, and never add up to more than the invoice
 - The JSON document that LHDN needs for each issued invoice, and a check before issuing for details that
-  LHDN would reject
+  LHDN would reject, such as a line for the general public without the classification 004
 - A connection to MyInvois for each company, with both client secrets encrypted and a login token that all workers share.
   In development it logs in to the fake server
 - A check with LHDN whether a customer's TIN belongs to their ID, after saving new details and with a button. A TIN that does

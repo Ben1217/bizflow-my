@@ -67,7 +67,7 @@ class DocumentService
             $response->status() === 401 => Answer::tokenRefused(),
             $response->status() === 429 => Answer::notTaken($this->retryAfter($response)),
             // LHDN got the same document shortly before, so an earlier answer was lost.
-            $response->status() === 422 && $response->json('error.errorCode') === 'DuplicateSubmission' => Answer::unknown($this->retryAfter($response)),
+            $response->status() === 422 && $this->errorCode($response) === 'DuplicateSubmission' => Answer::unknown($this->retryAfter($response)),
             in_array($response->status(), self::REFUSALS, true) => Answer::rejected($this->errors($response->json('error'))),
             default => Answer::unknown($this->retryAfter($response)),
         };
@@ -168,7 +168,7 @@ class DocumentService
 
     private function cancelRefusal(Response $response): Cancellation
     {
-        return match ($response->json('error.errorCode')) {
+        return match ($this->errorCode($response)) {
             'OperationPeriodOver' => new Cancellation(CancellationKind::TooLate),
             'ActiveReferencingDocuments' => new Cancellation(CancellationKind::Referenced),
             // LHDN also says this about a document that is cancelled already.
@@ -294,17 +294,26 @@ class DocumentService
         return null;
     }
 
+    private function errorCode(Response $response): mixed
+    {
+        return $response->json('error.errorCode') ?? $response->json('error.code');
+    }
+
     /**
+     * LHDN documents "errorCode", "error" and "innerError", but the sandbox answered a submission with "code",
+     * "message" and "details" on 2026-12-28.
+     *
      * @return list<array{code: string|null, message: string}>
      */
     private function errors(mixed $error): array
     {
         $error = is_array($error) ? $error : [];
         // The error itself only names the step, and the ones inside say what is wrong.
-        $inner = is_array($error['innerError'] ?? null) ? array_filter($error['innerError'], is_array(...)) : [];
+        $inner = $error['innerError'] ?? $error['details'] ?? null;
+        $inner = is_array($inner) ? array_filter($inner, is_array(...)) : [];
         $errors = array_map(fn (array $item): array => [
-            'code' => $this->text($item['errorCode'] ?? null),
-            'message' => $this->text($item['error'] ?? null) ?? 'LHDN gave no reason.',
+            'code' => $this->text($item['errorCode'] ?? $item['code'] ?? null),
+            'message' => $this->text($item['error'] ?? $item['message'] ?? null) ?? 'LHDN gave no reason.',
         ], $inner === [] ? [$error] : $inner);
 
         return array_slice(array_values($errors), 0, self::MOST_ERRORS);

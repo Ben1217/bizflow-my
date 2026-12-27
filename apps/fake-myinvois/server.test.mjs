@@ -107,7 +107,7 @@ test('rejects a document whose hash is wrong, or for the client that stands for 
     const body = await (await submit(await login(client), submissionOf('INV-000002', hash))).json()
 
     assert.deepEqual(body.acceptedDocuments, [])
-    assert.equal(body.rejectedDocuments[0].error.innerError[0].errorCode, 'CF321')
+    assert.equal(body.rejectedDocuments[0].error.details[0].code, 'CF321')
   }
 })
 
@@ -139,7 +139,7 @@ test('a document is in progress first, and then valid', async () => {
   const second = await result()
 
   assert.equal(second.submissionUid, submissionUid)
-  assert.equal(second.overallStatus, 'valid')
+  assert.equal(second.overallStatus, 'Valid')
   assert.equal(second.documentSummary[0].uuid, uuid)
   assert.equal(second.documentSummary[0].status, 'Valid')
   assert.match(second.documentSummary[0].longId, /^\w+$/)
@@ -187,7 +187,7 @@ test('a document that is not valid has no public page', async () => {
   const { uuid, result } = await submitted('invalid-all', 'INV-000011')
   await validated()
 
-  assert.equal((await result()).documentSummary[0].longId, null)
+  assert.equal((await result()).documentSummary[0].longId, '')
   assert.equal((await fetch(`${baseUrl}/${uuid}/share/null`)).status, 404)
 })
 
@@ -291,4 +291,56 @@ test('nobody can cancel after the time is over', async (context) => {
   const { acceptedDocuments: [{ uuid }] } = await response.json()
 
   assert.equal((await (await cancel({ headers, uuid }, undefined, url)).json()).error.errorCode, 'OperationPeriodOver')
+})
+
+test('rejects a buyer without a city, as the sandbox does', async () => {
+  const party = city => [{ Party: [{ PostalAddress: [{ CityName: [{ _: city }] }] }] }]
+  const send = async (number, city) => {
+    const document = JSON.stringify({ Invoice: [{
+      ID: [{ _: number }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }], AccountingCustomerParty: party(city),
+    }] })
+    const response = await fetch(`${baseUrl}/api/v1.0/documentsubmissions/`, {
+      method: 'POST',
+      headers: await login('shop'),
+      body: JSON.stringify({ documents: [{
+        format: 'JSON', document: Buffer.from(document).toString('base64'),
+        documentHash: createHash('sha256').update(document).digest('hex'), codeNumber: number,
+      }] }),
+    })
+    return response.json()
+  }
+
+  assert.equal((await send('INV-000030', '')).rejectedDocuments[0].error.details[0].code, 'CF340')
+  assert.equal((await send('INV-000031', 'NA')).acceptedDocuments.length, 1)
+})
+
+test('finds an invoice to the general public invalid without the consolidated classification, as the sandbox does', async () => {
+  const headers = await login('shop')
+  const id = (schemeID, value) => ({ ID: [{ _: value, schemeID }] })
+  const detailsOf = async (number, ...codes) => {
+    const document = JSON.stringify({ Invoice: [{
+      ID: [{ _: number }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }],
+      AccountingCustomerParty: [{ Party: [{
+        PartyIdentification: [id('TIN', 'EI00000000010'), id('BRN', 'NA')], PostalAddress: [{ CityName: [{ _: 'NA' }] }],
+      }] }],
+      InvoiceLine: codes.map(code => ({ Item: [{ CommodityClassification: [{ ItemClassificationCode: [{ _: code }] }] }] })),
+    }] })
+    const response = await fetch(`${baseUrl}/api/v1.0/documentsubmissions/`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ documents: [{
+        format: 'JSON', document: Buffer.from(document).toString('base64'),
+        documentHash: createHash('sha256').update(document).digest('hex'), codeNumber: number,
+      }] }),
+    })
+    const [{ uuid }] = (await response.json()).acceptedDocuments
+    await new Promise(resolve => setTimeout(resolve, VALIDATION_MS * 2))
+    return (await fetch(`${baseUrl}/api/v1.0/documents/${uuid}/details`, { headers })).json()
+  }
+
+  const invalid = await detailsOf('INV-000040', '004', '022')
+  const codes = invalid.validationResults.validationSteps.flatMap(step => step.error?.innerError.map(error => error.errorCode) ?? [])
+  assert.equal(invalid.status, 'Invalid')
+  assert.equal(invalid.longId, '')
+  assert.deepEqual(codes, ['CV317', 'ERR236'])
+  assert.equal((await detailsOf('INV-000041', '004')).status, 'Valid')
 })
