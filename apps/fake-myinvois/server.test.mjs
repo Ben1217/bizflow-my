@@ -97,7 +97,7 @@ test('accepts a document once, and finds it by its moment of issue', async () =>
 
   const again = await submit(headers, submissionOf('INV-000001'))
   assert.equal(again.status, 422)
-  assert.equal((await again.json()).error.errorCode, 'DuplicateSubmission')
+  assert.match((await again.json()).error, /^Request payload is identical/)
   assert.deepEqual((await (await search(headers, '2026-12-27T03:00:00Z', '2026-12-27T03:00:01Z')).json()).result, [])
   assert.deepEqual((await (await search(await login('other-shop'))).json()).result, [])
 })

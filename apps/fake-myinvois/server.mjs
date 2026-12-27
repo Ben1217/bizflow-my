@@ -145,7 +145,8 @@ async function handleSubmission(request, response, client, store) {
   }
   const key = `${client} ${body}`
   if (Date.now() - store.bodies.get(key) < DUPLICATE_WINDOW_MS) {
-    return sendError(response, 422, 'DuplicateSubmission', 'An identical submission was received before')
+    // A sentence, as in the sandbox, and not the code "DuplicateSubmission" that LHDN documents.
+    return sendJson(response, 422, { error: 'Request payload is identical to a previous payload sent in the last 10 Min.' })
   }
 
   let submitted

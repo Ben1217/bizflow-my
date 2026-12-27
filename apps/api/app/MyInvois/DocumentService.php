@@ -66,8 +66,9 @@ class DocumentService
             $response->successful() => $this->outcome($response, $number),
             $response->status() === 401 => Answer::tokenRefused(),
             $response->status() === 429 => Answer::notTaken($this->retryAfter($response)),
-            // LHDN got the same document shortly before, so an earlier answer was lost.
-            $response->status() === 422 && $this->errorCode($response) === 'DuplicateSubmission' => Answer::unknown($this->retryAfter($response)),
+            // LHDN got the same document shortly before, so an earlier answer was lost. It documents the status only for
+            // this, and the sandbox gives a sentence instead of the documented code.
+            $response->status() === 422 => Answer::unknown($this->retryAfter($response)),
             in_array($response->status(), self::REFUSALS, true) => Answer::rejected($this->errors($response->json('error'))),
             default => Answer::unknown($this->retryAfter($response)),
         };
@@ -307,7 +308,7 @@ class DocumentService
      */
     private function errors(mixed $error): array
     {
-        $error = is_array($error) ? $error : [];
+        $error = is_array($error) ? $error : ['message' => $error];
         // The error itself only names the step, and the ones inside say what is wrong.
         $inner = $error['innerError'] ?? $error['details'] ?? null;
         $inner = is_array($inner) ? array_filter($inner, is_array(...)) : [];
