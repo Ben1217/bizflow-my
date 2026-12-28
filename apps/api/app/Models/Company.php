@@ -51,7 +51,10 @@ class Company extends Model
     protected function casts(): array
     {
         return [
+            // The number is a MyKad number for a person, and their TIN is private too.
+            'tin' => 'encrypted',
             'registration_type' => IdType::class,
+            'registration_number' => 'encrypted',
             'allow_negative_stock' => 'boolean',
         ];
     }

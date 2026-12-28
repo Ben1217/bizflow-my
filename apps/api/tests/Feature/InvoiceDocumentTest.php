@@ -6,6 +6,7 @@ use App\MyInvois\InvoiceDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
@@ -175,7 +176,7 @@ test('sends the ID of a seller who has no business registration with its own typ
 test('an invoice from before the registration type was known has a business registration number', function () {
     $invoice = issuedIn($this->company);
     DB::table('sales_documents')->where('id', $invoice->id)
-        ->update(['company_snapshot' => json_encode(Arr::except($invoice->company_snapshot, 'registration_type'))]);
+        ->update(['company_snapshot' => Crypt::encryptString((string) json_encode(Arr::except($invoice->company_snapshot, 'registration_type')))]);
 
     expect(identifiers(($this->document)($invoice), 'AccountingSupplierParty')[1])->toBe(['BRN', '202001234567']);
 });

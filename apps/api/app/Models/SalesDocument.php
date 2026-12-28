@@ -46,7 +46,7 @@ use LogicException;
  * @property numeric-string|null $amount_paid only when it is loaded with withAmountPaid()
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
-#[Hidden(['customer_snapshot'])]
+#[Hidden(['company_snapshot', 'customer_snapshot'])]
 class SalesDocument extends Model
 {
     /** @use HasFactory<SalesDocumentFactory> */
@@ -290,7 +290,7 @@ class SalesDocument extends Model
             'rounding' => 'decimal:2',
             'total_payable' => 'decimal:2',
             'version' => 'integer',
-            'company_snapshot' => 'array',
+            'company_snapshot' => 'encrypted:array',
             'customer_snapshot' => 'encrypted:array',
             'issue_version' => 'integer',
             'queued_at' => 'datetime',

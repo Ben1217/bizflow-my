@@ -161,7 +161,8 @@ Choose a new prefix whenever you reset this database. The app then counts from 1
 Sending invoices was tested in LHDN's sandbox only, and never in production. An invoice from the app became valid there on
 2026-12-28. What the sandbox does differently from LHDN's documentation is in [docs/lhdn-findings.md](docs/lhdn-findings.md).
 
-- Company profile, for a registered business or a person with a MyKad
+- Company profile, for a registered business or a person with a MyKad. The TIN, the registration number and the company details
+  saved with each issued invoice are encrypted, so keep the `APP_KEY`: without it nobody can read them
 - Tax rates, with the Malaysian SST rates as defaults
 - Customers, with search and encrypted ID numbers
 - Products, with exact prices, LHDN classification and unit codes, and a default tax rate
