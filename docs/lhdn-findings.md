@@ -74,6 +74,8 @@ refuses mixed classifications for a **named** buyer was not tested, and the app 
 | 06:39:42 | `overallStatus` is `InProgress`, but the document is `Valid` already |
 | 06:39:46 | The app shows it as valid, after its first check |
 
+The 404 was seen for about one second, for this one invoice only. That does not show how LHDN behaves in general.
+
 The document status `Submitted` was not observed. The app waits five seconds before it asks, so it did not meet the 404. If it did,
 it would ask again.
 
@@ -84,7 +86,7 @@ it would ask again.
 | Step | Result |
 |---|---|
 | Issued | Valid, and the stock went from 300 to 298. The PDF has a QR code |
-| Cancelled through the app | Status 200, and cancelled at LHDN with our reason |
+| Cancelled by a script that called the app's real cancel route. Nobody clicked the Cancel button | Status 200, and cancelled at LHDN with our reason |
 | Afterwards | The stock is 300 again, with one movement. The PDF says CANCELLED and has no QR code |
 | Cancelled again, directly at LHDN | Status 400, with `IncorrectState` in the `details` |
 
@@ -103,8 +105,8 @@ cancelled already.
 | Too many requests, status 429 | A `Retry-After` header | No such header, and the seconds are in the `message` | Waits at least a minute anyway |
 | `overallStatus` of a finished submission | Small letters, such as `valid` | `Valid` and `Invalid` | Not affected |
 | `overallStatus` before the result | `in progress` | `InProgress` | Reads both |
-| A submission that was just accepted | – | Status 404 for about a second | Asks after five seconds |
-| Refusing to cancel, status 400 | The reason in `errorCode` | `code` is `ValidationError`, and the reason is the `code` in the `details` | Reads both |
+| A submission that was just accepted | – | Status 404 for about one second, seen for one invoice only (`SB1-000006`) | Asks after five seconds |
+| Refusing to cancel, status 400 | The reason in `errorCode` | `code` is `ValidationError`, and the reason is the `code` in the `details`. Seen only for `IncorrectState` | Reads both |
 | `longId` of an invalid document | – | Empty text | Treated as none |
 
 The reasons of an invalid document do have the documented names, `errorCode`, `error` and `innerError`.
@@ -128,5 +130,6 @@ The reasons of an invalid document do have the documented names, `errorCode`, `e
 - Rate limits exactly. LHDN recommends 100 submissions a minute, but refused the tenth of a quick series
 - SB-1, the TIN check, and SB-2, an invoice to a named buyer with several taxes
 - Mixed classifications for a named buyer
-- Cancelling after 72 hours, or with a credit or debit note. The app expects the same format as for `IncorrectState`
+- Cancelling after 72 hours (`OperationPeriodOver`), or with a credit or debit note (`ActiveReferencingDocuments`). That LHDN
+  refuses these in the same format as `IncorrectState` is an assumption of the fake server and the tests. The app reads both formats
 - The error format of other refusals with status 400 or 403
