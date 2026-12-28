@@ -36,12 +36,12 @@ class TaxpayerService
         #[SensitiveParameter] string $idValue,
     ): TinAnswer {
         try {
-            $response = Http::withToken($token)
+            $response = CallLog::around(ApiCall::CheckTin, fn (): Response => Http::withToken($token)
                 ->acceptJson()
                 ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
                 ->timeout(self::TIMEOUT_SECONDS)
                 ->withoutRedirecting()
-                ->get(ServerAddress::of('api_url').self::PATH.rawurlencode($tin), ['idType' => $idType, 'idValue' => $idValue]);
+                ->get(ServerAddress::of('api_url').self::PATH.rawurlencode($tin), ['idType' => $idType, 'idValue' => $idValue]));
         } catch (ConnectionException|RequestException) {
             // Not passed on, because the message repeats the address.
             return TinAnswer::Unknown;

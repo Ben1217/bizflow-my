@@ -3,8 +3,10 @@
 use App\Actions\IssueInvoice;
 use App\Enums\CompanyRole;
 use App\Invoicing\DraftInvoices;
+use App\Jobs\SubmitInvoice;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
 use App\Models\Payment;
 use App\Models\Product;
@@ -16,6 +18,7 @@ use App\Tenancy\CurrentCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Route as RegisteredRoute;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -139,6 +142,7 @@ function draftIn(Company $company, array $attributes = []): SalesDocument
 
 /**
  * Issued through the real action, with one line that has no tax and no product. The company needs COMPANY_DETAILS.
+ * Only a connected company can issue. One that is not gets a connection for just that moment, and nothing is sent.
  *
  * @param  array<string, mixed>  $changes  to the input of the draft
  */
@@ -159,7 +163,17 @@ function issuedIn(Company $company, string $price = '100', array $changes = []):
             ...$changes,
         ], $user);
 
-        return app(IssueInvoice::class)->handle($draft, $draft->version, "issue-{$draft->id}", $user);
+        $issue = fn (): SalesDocument => app(IssueInvoice::class)->handle($draft, $draft->version, "issue-{$draft->id}", $user);
+        if (MyInvoisConnection::query()->exists()) {
+            return $issue();
+        }
+
+        $connection = MyInvoisConnection::factory()->create();
+        try {
+            return Queue::fakeFor($issue, [SubmitInvoice::class]);
+        } finally {
+            $connection->delete();
+        }
     });
 }
 

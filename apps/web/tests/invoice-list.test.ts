@@ -65,6 +65,14 @@ test('lists invoices, and shows what is still missing on a draft', async () => {
   ])
 })
 
+test('an invoice that needs the user says so beside its status', async () => {
+  handlers.list.mockReturnValue(listOf([{ ...issued, needs_attention: true }, { ...issued, id: 'issued-2', needs_attention: false }]))
+
+  const page = await mountPage('?status=needs_attention')
+
+  expect(page.findAll('tbody tr').map(row => row.findAll('td')[2]?.text().replace(/\s+/g, ' '))).toEqual(['Queued Needs attention', 'Queued'])
+})
+
 test('the tabs filter by status, keep the search and go back to the first page', async () => {
   let query: unknown
   handlers.list.mockImplementation((event) => {
@@ -77,6 +85,7 @@ test('the tabs filter by status, keep the search and go back to the first page',
   expect(query).toEqual({ status: 'draft', search: 'kedai', page: '2' })
   expect(tabs(page).map(tab => [tab.text(), tab.attributes('href'), tab.attributes('aria-current')])).toEqual([
     ['All', `${pagePath}?search=kedai`, 'false'],
+    ['Needs attention', `${pagePath}?status=needs_attention&search=kedai`, 'false'],
     ['Draft', `${pagePath}?status=draft&search=kedai`, 'page'],
     ['Queued', `${pagePath}?status=queued&search=kedai`, 'false'],
     ['Reconciliation Required', `${pagePath}?status=needs_reconciliation&search=kedai`, 'false'],
@@ -93,12 +102,13 @@ test('the tabs filter by status, keep the search and go back to the first page',
 test('marks "All" when there is no status in the address', async () => {
   const page = await mountPage()
 
-  expect(tabs(page).map(tab => tab.attributes('aria-current'))).toEqual(['page', ...Array(8).fill('false')])
+  expect(tabs(page).map(tab => tab.attributes('aria-current'))).toEqual(['page', ...Array(9).fill('false')])
 })
 
 test.each([
   ['', 'There are no invoices yet.'],
   ['?status=queued', 'There are no invoices with this status.'],
+  ['?status=needs_attention', 'No invoice needs attention.'],
   ['?status=queued&search=nobody', 'No invoice matches this search.'],
 ])('explains an empty list for "%s"', async (query, message) => {
   handlers.list.mockReturnValue(listOf([]))
@@ -106,7 +116,7 @@ test.each([
   const page = await mountPage(query)
 
   expect(page.text()).toContain(message)
-  expect(tabs(page)).toHaveLength(9)
+  expect(tabs(page)).toHaveLength(10)
 })
 
 test('offers another try when the list could not be loaded', async () => {

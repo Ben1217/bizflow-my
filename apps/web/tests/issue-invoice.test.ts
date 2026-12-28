@@ -199,6 +199,20 @@ test('waits for a save that is already running, and then opens', async () => {
   expect(handlers.replace).toHaveBeenCalledOnce()
 })
 
+test('a company without a connection gets a link to the page where it connects', async () => {
+  answerIssue(failWith(422, { message: 'Connect your company to MyInvois first.', errors: {
+    connection: ['Connect your company to MyInvois first.'],
+  } }))
+  const page = await openPage()
+  await openDialog(page)
+
+  await button(page, 'Issue invoice').trigger('click')
+
+  await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toContain('Connect your company to MyInvois first.'))
+  expect(page.findAll('dialog a').map(link => [link.text(), link.attributes('href')]))
+    .toEqual([['Open the MyInvois connection', `${companyPath}/myinvois`]])
+})
+
 test('T-2: lists everything that is missing, with links to where it can be added', async () => {
   answerIssue(failWith(422, { message: 'Add the TIN of your company. (and 2 more errors)', errors: {
     'company.tin': ['Add the TIN of your company.'],
@@ -399,7 +413,7 @@ test('T-3: when the draft changed somewhere else, it offers the newer version', 
   expect(page.find('dialog').exists()).toBe(false)
 })
 
-test('T-5: a newer version that is issued is not opened in the editor', async () => {
+test('a newer version that is issued is not opened in the editor', async () => {
   handlers.replace.mockImplementation(failWith(409, { message: 'This invoice is no longer a draft.', reason: 'not_draft' }))
   const page = await openPage()
   await field(page, 'Notes').setValue('Too late')
@@ -413,7 +427,7 @@ test('T-5: a newer version that is issued is not opened in the editor', async ()
   expect(page.find('form').exists()).toBe(false)
 })
 
-test('T-5: an issued invoice opens without an editor', async () => {
+test('an issued invoice opens without an editor', async () => {
   handlers.show.mockReturnValue({ data: issued })
   const page = await openPage()
 

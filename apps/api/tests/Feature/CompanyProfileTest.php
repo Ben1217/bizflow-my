@@ -6,6 +6,8 @@ use App\Enums\IdType;
 use App\Models\Company;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -42,6 +44,12 @@ beforeEach(function () {
     User::factory()->create(['email' => DevelopmentActor::EMAIL])
         ->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
     $this->url = "/api/companies/{$this->company->id}";
+    // Straight from the table, where two of the fields are encrypted.
+    $this->assertSaved = function (array $profile): void {
+        $row = (array) DB::table('companies')->find($this->company->id);
+        $saved = [...$row, 'tin' => Crypt::decryptString($row['tin']), 'registration_number' => Crypt::decryptString($row['registration_number'])];
+        expect($saved)->toMatchArray([...$profile, 'allow_negative_stock' => (int) $profile['allow_negative_stock']]);
+    };
 });
 
 test('the development actor can read the company profile', function () {
@@ -57,7 +65,7 @@ test('the development actor can update every profile field', function () {
         ->assertOk()
         ->assertExactJson(['data' => ['id' => $this->company->id, ...profile()]]);
 
-    $this->assertDatabaseHas('companies', ['id' => $this->company->id, ...profile()]);
+    ($this->assertSaved)(profile());
 });
 
 test('optional fields can be cleared', function () {
@@ -113,7 +121,7 @@ test('rejects an invalid field and keeps the saved profile', function (string $f
         ->assertUnprocessable()
         ->assertJsonValidationErrors($field);
 
-    $this->assertDatabaseHas('companies', ['id' => $this->company->id, ...profile()]);
+    ($this->assertSaved)(profile());
 })->with([
     'missing name' => ['name', ''],
     'long name' => ['name', str_repeat('a', 301)],

@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\DocumentStatus;
+use App\Enums\SubmissionStatus;
 use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\MyInvoisConnection;
@@ -36,7 +37,9 @@ class RequestSubmission
                 throw CannotSendException::notConnected();
             }
 
-            $invoice->forceFill(['status' => DocumentStatus::Queued])->save();
+            // The app tries for another day.
+            $invoice->forceFill(['status' => DocumentStatus::Queued, 'queued_at' => now(), 'resumed_at' => null])->save();
+            $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['problem' => null]);
             AuditLog::ofInvoice('send_requested', $invoice, $user);
             SubmitInvoice::dispatch($invoice->company_id, $invoice->id)->afterCommit();
 

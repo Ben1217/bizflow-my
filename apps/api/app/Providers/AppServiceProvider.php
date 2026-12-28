@@ -31,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
         // "artisan serve" hides other variables of the container from the app, and the compose files set these.
         array_push(
             ServeCommand::$passthroughVariables,
-            'MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL', 'MYINVOIS_PORTAL_URL', 'INVOICE_NUMBER_PREFIX',
+            'MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL', 'MYINVOIS_PORTAL_URL', 'MYINVOIS_ALLOW_PRODUCTION', 'INVOICE_NUMBER_PREFIX',
         );
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));

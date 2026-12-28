@@ -28,6 +28,7 @@ const hasWarning = computed(() => checkFailed.value || unprintable.value.length 
 
 const concerns = (record: string) => [...Object.keys(fieldErrors.value), ...unprintable.value.map(({ field }) => field)]
   .some(name => name.startsWith(`${record}.`))
+const isNotConnected = computed(() => 'connection' in fieldErrors.value)
 const concernsCustomer = computed(() => concerns('customer') || Boolean(invoice.customer_tin_warning))
 
 async function checkText() {
@@ -160,9 +161,15 @@ onMounted(() => {
       </p>
     </div>
     <p
-      v-if="concerns('company') || concernsCustomer"
+      v-if="isNotConnected || concerns('company') || concernsCustomer"
       class="links"
     >
+      <NuxtLink
+        v-if="isNotConnected"
+        :to="`${paths.page}/myinvois`"
+      >
+        Open the MyInvois connection
+      </NuxtLink>
       <NuxtLink
         v-if="concerns('company')"
         :to="`${paths.page}/profile`"

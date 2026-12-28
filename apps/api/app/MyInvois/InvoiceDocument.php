@@ -29,6 +29,9 @@ class InvoiceDocument
 
     private const LONGEST_REASON = 300;
 
+    // LHDN accepts 300 KB for each document: https://sdk.myinvois.hasil.gov.my/einvoicingapi/02-submit-documents/
+    private const MOST_BYTES = 300_000;
+
     private const NAMESPACES = [
         '_D' => 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2',
         '_A' => 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2',
@@ -39,6 +42,14 @@ class InvoiceDocument
     private const GENERAL_PUBLIC_NAME = 'General Public';
 
     private const NO_STATE = '17';
+
+    /**
+     * @param  string  $document  as toJson() wrote it
+     */
+    public static function isTooLarge(string $document): bool
+    {
+        return strlen($document) > self::MOST_BYTES;
+    }
 
     /**
      * @param  CarbonInterface  $issuedAt  LHDN refuses a moment that is long ago or still to come

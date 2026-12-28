@@ -34,6 +34,9 @@ docker compose exec app php artisan db:seed --class=DemoInvoiceSeeder
 They go into a company of their own, "Sample Company (demo data only)", with invented details such as the TIN `DEMO0000000`.
 No other company is changed, and running it again adds nothing. Issued invoices can never be deleted, so the samples stay.
 
+This company has an invented connection to MyInvois, so its invoices go to the fake server and become valid after a few seconds.
+The command refuses to run when the app points to LHDN's sandbox or production.
+
 There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
 
 | Address | What it is |
@@ -74,12 +77,11 @@ GitHub runs the same checks on every push, with a real MySQL database, and repea
 ## Try the PDF and payments
 
 Add the sample invoices as described under "Start it". The command prints the path of their list, such as
-`/companies/…/invoices`. Open it on <http://localhost:8080> and choose the Queued tab. The menu always leads to your first
+`/companies/…/invoices`. Open it on <http://localhost:8080>. The menu always leads to your first
 company, because switching companies is not built yet.
 
 1. Open the invoice with 48 lines and choose Download PDF. The table headings repeat on every page, and the totals and page
-   numbers are at the end. The space at the top right stays empty until LHDN finds the
-   invoice valid.
+   numbers are at the end. LHDN's QR code is at the top right once the invoice is valid.
 2. Change the company profile and download it again. The PDF still shows the details from when the invoice was issued.
 3. Open an unpaid invoice and choose Record payment. Enter less than the balance, and the status becomes Partially paid.
 4. Try to pay more than the balance. It is refused, and the form keeps what you typed.
@@ -114,6 +116,9 @@ On a real server `MYINVOIS_PORTAL_URL` is LHDN's website, and never the address 
 | --- | --- |
 | Sandbox | `https://preprod.myinvois.hasil.gov.my` |
 | Production | `https://myinvois.hasil.gov.my` |
+
+The app refuses every production address of LHDN unless `MYINVOIS_ALLOW_PRODUCTION=true` is set, because invoices are real there.
+Leave it off everywhere else.
 
 Set it before the app is updated. Without it, or without `https` in production, every page, PDF and payment of a valid
 invoice answers with an error, so that nobody sends out a PDF without its QR code. A payment is still saved then, although
@@ -156,14 +161,16 @@ Choose a new prefix whenever you reset this database. The app then counts from 1
 Sending invoices was tested in LHDN's sandbox only, and never in production. An invoice from the app became valid there on
 2026-12-28. What the sandbox does differently from LHDN's documentation is in [docs/lhdn-findings.md](docs/lhdn-findings.md).
 
-- Company profile, for a registered business or a person with a MyKad
+- Company profile, for a registered business or a person with a MyKad. The TIN, the registration number and the company details
+  saved with each issued invoice are encrypted, so keep the `APP_KEY`: without it nobody can read them
 - Tax rates, with the Malaysian SST rates as defaults
 - Customers, with search and encrypted ID numbers
 - Products, with exact prices, LHDN classification and unit codes, and a default tax rate
 - Stock levels, changed only by movements that are kept as a history
 - Draft invoices, with an editor that works by keyboard and totals from the server
 - Autosave, which never overwrites a draft that was changed in another tab
-- Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all
+- Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all. The company
+  needs a connection to MyInvois first, and an invoice larger than the 300 KB that LHDN accepts is refused
 - A page for each issued invoice, with the seller and buyer as they were when it was issued, its lines, taxes and totals
 - A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs, and a warning before issuing
   when it cannot print some of the text, such as Tamil, Jawi or emoji
@@ -178,6 +185,9 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - Issued invoices are sent to LHDN in the background, never twice, and the invoice page shows whether LHDN received or
   rejected them. When LHDN's answer stays unclear, the invoice requires reconciliation and only the user can have it sent
   again. In development they go to the fake server
+- A log of each call to LHDN, with its name, status and duration but no details. Rows are deleted after 30 days
+- A watchdog that starts lost background jobs again every five minutes, for a day after issuing. After that, or when LHDN refuses
+  the login or its answer stays unclear, the invoice needs attention, which the list and the invoice page show
 - LHDN's result for each submitted invoice: valid, or invalid with the reasons. The app asks for it by itself for a day, and
   the invoice page has a button that asks at once
 - LHDN's QR code on the PDF of each valid invoice, with LHDN's document ID and the time of validation, and a link to LHDN's

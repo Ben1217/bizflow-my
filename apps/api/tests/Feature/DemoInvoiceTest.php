@@ -1,7 +1,9 @@
 <?php
 
 use App\Auth\DevelopmentActor;
+use App\Jobs\SubmitInvoice;
 use App\Models\Company;
+use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -9,13 +11,14 @@ use Database\Seeders\DemoInvoiceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Smalot\PdfParser\Parser;
 
 uses(RefreshDatabase::class);
 
 const SEEDED_TABLES = [
     'users', 'companies', 'company_members', 'tax_rates', 'customers', 'products', 'sales_documents', 'sales_document_lines',
-    'payments', 'document_sequences', 'stock_movements', 'stock_levels', 'audit_logs',
+    'payments', 'document_sequences', 'stock_movements', 'stock_levels', 'audit_logs', 'myinvois_connections',
 ];
 
 /**
@@ -37,6 +40,8 @@ function sampleCompany(): Company
 
 beforeEach(function () {
     config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
+    // The samples are queued for the fake server, which the tests do not have.
+    Queue::fake([SubmitInvoice::class]);
     $this->seed(DatabaseSeeder::class);
     $this->url = fn (): string => '/api/companies/'.sampleCompany()->id.'/invoices';
 });
@@ -66,6 +71,29 @@ test('changes no row that was there before, and adds rows only to its own compan
         }
     }
     expect($sample->id)->not->toBe($company->id);
+});
+
+test('refuses to run when the app points to a real address of LHDN, and writes nothing', function (string $setting, string $address) {
+    config(["myinvois.{$setting}" => $address, 'myinvois.allow_production' => true]);
+    $before = seededRows();
+
+    expect(fn () => $this->seed(DemoInvoiceSeeder::class))
+        ->toThrow(LogicException::class, 'The sample invoices are only for the fake server, and MYINVOIS_'.strtoupper($setting).' is an address of LHDN.');
+
+    expect(seededRows())->toEqual($before);
+    Queue::assertNothingPushed();
+})->with(['identity_url', 'api_url', 'portal_url'])->with([
+    'sandbox' => 'https://preprod-api.myinvois.hasil.gov.my', 'production' => 'https://API.myinvois.hasil.gov.my/',
+]);
+
+test('the samples are queued with an invented connection, which belongs only to their company', function () {
+    $this->seed(DemoInvoiceSeeder::class);
+
+    Queue::assertPushedTimes(SubmitInvoice::class, 4);
+    Queue::assertPushed(SubmitInvoice::class, fn (SubmitInvoice $job): bool => $job->companyId === sampleCompany()->id);
+    expect(DB::table('myinvois_connections')->sole())->toMatchObject(['company_id' => sampleCompany()->id, 'client_id' => 'demo-fake-client']);
+    $connection = currentCompany()->runFor(sampleCompany(), fn () => MyInvoisConnection::query()->sole());
+    expect($connection->client_secret_1)->toStartWith('demo-');
 });
 
 test('the samples have no stock or products', function () {

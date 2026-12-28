@@ -62,6 +62,19 @@ Goal: protect company details and never lose an invoice silently.
 - [ ] T-23: refuse a payload over 300 KB before sending, and show a clear reason.
 - [ ] T-31: test the watchdog.
 
+### Decisions for part A
+
+Added on 28 December 2026.
+
+- Encrypt the company TIN too, and not only the registration number and the saved company details. Its index goes, because nothing can
+  search for an encrypted value.
+- Encrypt both the dev and the sandbox database. Ask before starting the sandbox MySQL, and start only MySQL.
+- Before encrypting, back up each database and its `APP_KEY`, and store them in separate places. Test on a copy first.
+- Keep the old backups until it is confirmed that the encrypted data works, and then ask about them.
+- `DemoInvoiceSeeder` may use an invented connection, but refuses to run when the app points to a real address of LHDN.
+- The watchdog leaves these alone, and the app shows them as needing attention: a refused login, an invoice that needs
+  reconciliation, and an invoice past one day of trying.
+
 **Done when:** a company's registration number cannot be read in the database, and an invoice issued while Redis is stopped is sent
 after Redis returns.
 
@@ -85,6 +98,7 @@ Goal: the user sees what happened without pressing a button.
   for now.
 - [ ] Send each notification once, even if the job runs twice.
 - [ ] Show the time sent to LHDN on the PDF in UTC, with Malaysian time beside it. SB-16 needs both.
+- [ ] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
 - [ ] Complete T-16 (the notification), T-18 (31 December) and T-29 (the web page).
 
 **Done when:** you issue an invoice and watch it become Valid without touching the page.

@@ -12,6 +12,9 @@ return [
     // sandbox https://preprod.myinvois.hasil.gov.my, production https://myinvois.hasil.gov.my
     'portal_url' => env('MYINVOIS_PORTAL_URL'),
 
+    // Whether the addresses above may be those of LHDN's production, where every invoice is real. Only "true" allows it.
+    'allow_production' => env('MYINVOIS_ALLOW_PRODUCTION', false),
+
     // The cache store for access tokens. All workers must share it, and it must support locks.
     'token_store' => env('MYINVOIS_TOKEN_STORE', 'redis'),
 

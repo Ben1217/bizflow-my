@@ -6,7 +6,6 @@ use App\Actions\SubmitToMyInvois;
 use App\Enums\SubmissionProblem;
 use App\Models\Company;
 use App\Tenancy\CurrentCompany;
-use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\MaxAttemptsExceededException;
@@ -20,7 +19,7 @@ use Throwable;
  */
 class SubmitInvoice implements ShouldQueue
 {
-    use Queueable;
+    use Queueable, TriesForADay;
 
     // Mistakes in the code do not go away by trying for a whole day.
     public int $maxExceptions = 3;
@@ -37,11 +36,6 @@ class SubmitInvoice implements ShouldQueue
         if ($delay !== null) {
             $this->release($delay);
         }
-    }
-
-    public function retryUntil(): CarbonInterface
-    {
-        return now()->addDay();
     }
 
     /**

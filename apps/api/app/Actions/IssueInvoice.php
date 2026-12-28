@@ -13,9 +13,11 @@ use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\DocumentSequence;
+use App\Models\MyInvoisConnection;
 use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\User;
+use App\MyInvois\InvoiceDocument;
 use App\Stock\StockChangeRefusedException;
 use BcMath\Number;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -50,10 +52,11 @@ class IssueInvoice
         private readonly MissingInvoiceDetails $missingInvoiceDetails,
         private readonly CalculateInvoice $calculateInvoice,
         private readonly ChangeStock $changeStock,
+        private readonly InvoiceDocument $invoiceDocument,
     ) {}
 
     /**
-     * @param  string  $key  the same key again returns the invoice that it issued before
+     * @param  string  $key  the same key and version again return the invoice that they issued before
      *
      * @throws DraftConflictException
      * @throws ValidationException
@@ -77,15 +80,26 @@ class IssueInvoice
             $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($document->id);
             $invoice->load(SalesDocument::SHOWN_RELATIONS);
             if ($invoice->issue_key === $key) {
+                $this->refuseOtherVersion($invoice, $version);
+
                 return $invoice;
             }
 
             $invoice->refuseUnlessDraft($version);
             $this->refuseUsedKey($key);
-            $this->issue($invoice, $key, $user);
+            $this->issue($invoice, $version, $key, $user);
 
             return $invoice;
         }, self::ATTEMPTS);
+    }
+
+    private function refuseOtherVersion(SalesDocument $invoice, int $version): void
+    {
+        if ($invoice->issue_version !== $version) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'This Idempotency-Key was already used for another version of this invoice.',
+            ]);
+        }
     }
 
     private function refuseUsedKey(string $key): void
@@ -97,12 +111,15 @@ class IssueInvoice
         }
     }
 
-    private function issue(SalesDocument $invoice, string $key, User $user): void
+    private function issue(SalesDocument $invoice, int $version, string $key, User $user): void
     {
         // Read again in here, because the company of the request was loaded before the invoice was locked.
         $company = Company::query()->findOrFail($invoice->company_id);
         $today = SalesDocument::today();
-        $this->refuseIfAny($this->missingInvoiceDetails->handle($invoice, $company, $today));
+        $this->refuseIfAny([
+            ...$this->missingConnection(),
+            ...$this->missingInvoiceDetails->handle($invoice, $company, $today),
+        ]);
         $this->refuseWrongAmounts($invoice);
 
         $number = $this->takeNumber($invoice);
@@ -116,11 +133,45 @@ class IssueInvoice
             'company_snapshot' => $company->only(self::COMPANY_DETAILS),
             'customer_snapshot' => $invoice->customer?->only(self::CUSTOMER_DETAILS),
             'issue_key' => $key,
+            'issue_version' => $version,
+            'queued_at' => now(),
         ])->save();
+        $this->refuseIfTooLarge($invoice);
         $this->addAuditLog($invoice, $user);
 
         // The worker could otherwise look for the invoice before it is there, or get one that was rolled back.
-        SubmitInvoice::dispatch($invoice->company_id, $invoice->id)->afterCommit();
+        DB::afterCommit(fn () => $this->send($invoice));
+    }
+
+    /**
+     * The invoice is issued by now, so trouble with the queue is no reason to say that it failed. The watchdog sends it
+     * later.
+     */
+    private function send(SalesDocument $invoice): void
+    {
+        rescue(function () use ($invoice): void {
+            SubmitInvoice::dispatch($invoice->company_id, $invoice->id);
+        });
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function missingConnection(): array
+    {
+        return MyInvoisConnection::query()->exists() ? [] : ['connection' => 'Connect your company to MyInvois first.'];
+    }
+
+    /**
+     * Only an issued invoice can be written as a document, so this comes last. The exception undoes everything.
+     */
+    private function refuseIfTooLarge(SalesDocument $invoice): void
+    {
+        if (InvoiceDocument::isTooLarge($this->invoiceDocument->toJson($invoice, now()))) {
+            $this->refuseIfAny([
+                'lines' => 'This invoice is larger than the 300 KB that LHDN accepts. Shorten its texts, or split it into several invoices.',
+            ]);
+        }
     }
 
     /**
