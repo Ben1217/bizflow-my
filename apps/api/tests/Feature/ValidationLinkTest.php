@@ -35,7 +35,7 @@ test('a valid invoice has the link that LHDN describes', function () {
 });
 
 test('uses the portal of each environment, also with a slash at the end', function (string $portal) {
-    config(['myinvois.portal_url' => "{$portal}/"]);
+    config(['myinvois.portal_url' => "{$portal}/", 'myinvois.allow_production' => true]);
 
     expect(($this->link)(validIn($this->company)))->toBe("{$portal}/DOCUMENT1/share/LONG1");
 })->with(['http://localhost:8090', 'https://preprod.myinvois.hasil.gov.my', 'https://myinvois.hasil.gov.my']);

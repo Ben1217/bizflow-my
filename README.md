@@ -115,6 +115,9 @@ On a real server `MYINVOIS_PORTAL_URL` is LHDN's website, and never the address 
 | Sandbox | `https://preprod.myinvois.hasil.gov.my` |
 | Production | `https://myinvois.hasil.gov.my` |
 
+The app refuses every production address of LHDN unless `MYINVOIS_ALLOW_PRODUCTION=true` is set, because invoices are real there.
+Leave it off everywhere else.
+
 Set it before the app is updated. Without it, or without `https` in production, every page, PDF and payment of a valid
 invoice answers with an error, so that nobody sends out a PDF without its QR code. A payment is still saved then, although
 the page says that it could not be recorded.
