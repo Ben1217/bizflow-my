@@ -53,14 +53,14 @@ class DocumentService
     public function submit(#[SensitiveParameter] string $token, string $document, string $number): Answer
     {
         try {
-            $response = $this->request($token)->post(ServerAddress::of('api_url').self::PATH.'/documentsubmissions/', [
+            $response = CallLog::around(ApiCall::Submit, fn (): Response => $this->request($token)->post(ServerAddress::of('api_url').self::PATH.'/documentsubmissions/', [
                 'documents' => [[
                     'format' => 'JSON',
                     'document' => base64_encode($document),
                     'documentHash' => hash('sha256', $document),
                     'codeNumber' => $number,
                 ]],
-            ]);
+            ]));
         } catch (ConnectionException) {
             return Answer::unknown();
         }
@@ -85,13 +85,13 @@ class DocumentService
         $moment = $issuedAt->toImmutable()->utc();
 
         try {
-            $response = $this->request($token)->get(ServerAddress::of('api_url').self::PATH.'/documents/search', [
+            $response = CallLog::around(ApiCall::Search, fn (): Response => $this->request($token)->get(ServerAddress::of('api_url').self::PATH.'/documents/search', [
                 'issueDateFrom' => $moment->subSecond()->format(self::DATE_FORMAT),
                 'issueDateTo' => $moment->addSecond()->format(self::DATE_FORMAT),
                 'invoiceDirection' => 'Sent',
                 'documentType' => self::INVOICE,
                 'pageSize' => self::PAGE_SIZE,
-            ]);
+            ]));
         } catch (ConnectionException) {
             return Answer::unknown();
         }
@@ -123,7 +123,7 @@ class DocumentService
             return $this->details($token, $documentUuid);
         }
 
-        $response = $this->read($token, '/documentsubmissions/'.rawurlencode($submissionUid), ['pageSize' => self::PAGE_SIZE]);
+        $response = $this->read(ApiCall::SubmissionStatus, $token, '/documentsubmissions/'.rawurlencode($submissionUid), ['pageSize' => self::PAGE_SIZE]);
         if (! $response instanceof Response) {
             return $response;
         }
@@ -149,10 +149,10 @@ class DocumentService
     public function cancel(#[SensitiveParameter] string $token, string $documentUuid, string $reason): Cancellation
     {
         try {
-            $response = $this->request($token)->put(
+            $response = CallLog::around(ApiCall::Cancel, fn (): Response => $this->request($token)->put(
                 ServerAddress::of('api_url').self::PATH.'/documents/state/'.rawurlencode($documentUuid).'/state',
                 ['status' => 'cancelled', 'reason' => $reason],
-            );
+            ));
         } catch (ConnectionException) {
             return new Cancellation(CancellationKind::Unclear);
         }
@@ -186,7 +186,7 @@ class DocumentService
 
     private function details(#[SensitiveParameter] string $token, string $documentUuid): Validation
     {
-        $response = $this->read($token, '/documents/'.rawurlencode($documentUuid).'/details');
+        $response = $this->read(ApiCall::DocumentDetails, $token, '/documents/'.rawurlencode($documentUuid).'/details');
         if (! $response instanceof Response) {
             return $response;
         }
@@ -200,10 +200,12 @@ class DocumentService
      * @param  array<string, mixed>  $query
      * @return Response|Validation the answer, or what it means that there is none
      */
-    private function read(#[SensitiveParameter] string $token, string $path, array $query = []): Response|Validation
+    private function read(ApiCall $call, #[SensitiveParameter] string $token, string $path, array $query = []): Response|Validation
     {
         try {
-            $response = $this->request($token)->get(ServerAddress::of('api_url').self::PATH.$path, $query);
+            $response = CallLog::around(
+                $call, fn (): Response => $this->request($token)->get(ServerAddress::of('api_url').self::PATH.$path, $query),
+            );
         } catch (ConnectionException) {
             return new Validation(ValidationKind::Unknown);
         }

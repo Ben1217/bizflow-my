@@ -27,7 +27,7 @@ class IdentityService
     public function logIn(string $clientId, #[SensitiveParameter] string $clientSecret): AccessToken
     {
         try {
-            $response = Http::asForm()
+            $response = CallLog::around(ApiCall::Login, fn (): Response => Http::asForm()
                 ->acceptJson()
                 ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
                 ->timeout(self::TIMEOUT_SECONDS)
@@ -38,7 +38,7 @@ class IdentityService
                     'client_secret' => $clientSecret,
                     'grant_type' => 'client_credentials',
                     'scope' => 'InvoicingAPI',
-                ]);
+                ]));
         } catch (ConnectionException $exception) {
             throw new MyInvoisUnavailableException('LHDN could not be reached to log in.', previous: $exception);
         }
