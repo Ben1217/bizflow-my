@@ -34,6 +34,9 @@ docker compose exec app php artisan db:seed --class=DemoInvoiceSeeder
 They go into a company of their own, "Sample Company (demo data only)", with invented details such as the TIN `DEMO0000000`.
 No other company is changed, and running it again adds nothing. Issued invoices can never be deleted, so the samples stay.
 
+This company has an invented connection to MyInvois, so its invoices go to the fake server and become valid after a few seconds.
+The command refuses to run when the app points to LHDN's sandbox or production.
+
 There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
 
 | Address | What it is |
@@ -74,12 +77,11 @@ GitHub runs the same checks on every push, with a real MySQL database, and repea
 ## Try the PDF and payments
 
 Add the sample invoices as described under "Start it". The command prints the path of their list, such as
-`/companies/…/invoices`. Open it on <http://localhost:8080> and choose the Queued tab. The menu always leads to your first
+`/companies/…/invoices`. Open it on <http://localhost:8080>. The menu always leads to your first
 company, because switching companies is not built yet.
 
 1. Open the invoice with 48 lines and choose Download PDF. The table headings repeat on every page, and the totals and page
-   numbers are at the end. The space at the top right stays empty until LHDN finds the
-   invoice valid.
+   numbers are at the end. LHDN's QR code is at the top right once the invoice is valid.
 2. Change the company profile and download it again. The PDF still shows the details from when the invoice was issued.
 3. Open an unpaid invoice and choose Record payment. Enter less than the balance, and the status becomes Partially paid.
 4. Try to pay more than the balance. It is refused, and the form keeps what you typed.

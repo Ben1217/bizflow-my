@@ -11,13 +11,15 @@ use LogicException;
  */
 class ServerAddress
 {
+    public const SETTINGS = ['identity_url', 'api_url', 'portal_url'];
+
     private const LHDN = 'hasil.gov.my';
 
     // How the names of LHDN's sandbox start. Any other name under its domain counts as production.
     private const SANDBOX = 'preprod';
 
     /**
-     * @param  'identity_url'|'api_url'|'portal_url'  $setting
+     * @param  value-of<self::SETTINGS>  $setting
      */
     public static function of(string $setting): string
     {
@@ -33,6 +35,19 @@ class ServerAddress
         self::refuseProductionUnlessAllowed($name, $url);
 
         return rtrim($url, '/');
+    }
+
+    /**
+     * Whether a setting leads to LHDN itself, its sandbox included. Without a setting it leads nowhere.
+     *
+     * @param  value-of<self::SETTINGS>  $setting
+     */
+    public static function isRealLhdn(string $setting): bool
+    {
+        $url = config("myinvois.{$setting}");
+        $host = is_string($url) ? self::host($url) : null;
+
+        return $host !== null && self::isOfLhdn($host);
     }
 
     private static function refuseProductionUnlessAllowed(string $name, string $url): void

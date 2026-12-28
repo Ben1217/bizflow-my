@@ -15,12 +15,15 @@ use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\TaxRate;
 use App\Models\User;
+use App\MyInvois\ServerAddress;
 use App\Tenancy\CurrentCompany;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 /**
  * Sample invoices in a company of their own: two drafts, and issued ones that are unpaid, partially paid and paid.
+ * The issued ones are sent to the fake server, so it refuses to run when the app points to LHDN.
  * It never changes another company, so it is safe beside real work. DatabaseSeeder does not call it. Run it by name:
  * php artisan db:seed --class=DemoInvoiceSeeder
  *
@@ -78,6 +81,8 @@ class DemoInvoiceSeeder extends Seeder
 
     public function run(CurrentCompany $currentCompany): void
     {
+        $this->refuseRealLhdn();
+
         DB::transaction(function () use ($currentCompany): void {
             // Locked, so that two runs at the same moment cannot both add the samples.
             $owner = User::query()->where('email', DevelopmentActor::EMAIL)->lockForUpdate()->first();
@@ -102,6 +107,20 @@ class DemoInvoiceSeeder extends Seeder
             });
             $this->command?->info("The sample invoices are at /companies/{$company->id}/invoices");
         });
+    }
+
+    /**
+     * Its connection is invented, and no sample may ever reach LHDN, its sandbox included.
+     */
+    private function refuseRealLhdn(): void
+    {
+        foreach (ServerAddress::SETTINGS as $setting) {
+            if (ServerAddress::isRealLhdn($setting)) {
+                throw new LogicException(
+                    'The sample invoices are only for the fake server, and MYINVOIS_'.strtoupper($setting).' is an address of LHDN.',
+                );
+            }
+        }
     }
 
     /**
