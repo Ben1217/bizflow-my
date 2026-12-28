@@ -42,6 +42,9 @@ class DocumentService
     // As long as LHDN allows, and as our column.
     private const LONGEST_REASON = 300;
 
+    // LHDN documents the first one, and the sandbox answered with the second one on 2026-12-28.
+    private const IN_PROGRESS = ['in progress', 'InProgress'];
+
     private const DATE_FORMAT = 'Y-m-d\TH:i:s\Z';
 
     // MyInvois started in 2024. An earlier time is only how LHDN writes "none".
@@ -126,7 +129,7 @@ class DocumentService
         }
 
         $document = $this->itemAbout($documentUuid, $response->json('documentSummary'), 'uuid');
-        if ($document === null && $response->json('overallStatus') === 'in progress') {
+        if ($document === null && in_array($response->json('overallStatus'), self::IN_PROGRESS, true)) {
             return new Validation(ValidationKind::InProgress);
         }
         if (($document['status'] ?? null) !== 'Invalid') {
@@ -169,12 +172,15 @@ class DocumentService
 
     private function cancelRefusal(Response $response): Cancellation
     {
-        return match ($this->errorCode($response)) {
-            'OperationPeriodOver' => new Cancellation(CancellationKind::TooLate),
-            'ActiveReferencingDocuments' => new Cancellation(CancellationKind::Referenced),
+        $error = $response->json('error');
+        $codes = $this->errorCodes($error);
+
+        return match (true) {
+            in_array('OperationPeriodOver', $codes, true) => new Cancellation(CancellationKind::TooLate),
+            in_array('ActiveReferencingDocuments', $codes, true) => new Cancellation(CancellationKind::Referenced),
             // LHDN also says this about a document that is cancelled already.
-            'IncorrectState' => new Cancellation(CancellationKind::Unclear),
-            default => new Cancellation(CancellationKind::Refused, $this->errors($response->json('error'))[0]['message']),
+            in_array('IncorrectState', $codes, true) => new Cancellation(CancellationKind::Unclear),
+            default => new Cancellation(CancellationKind::Refused, $this->errors($error)[0]['message']),
         };
     }
 
@@ -295,9 +301,16 @@ class DocumentService
         return null;
     }
 
-    private function errorCode(Response $response): mixed
+    /**
+     * LHDN documents the code in the error itself, but the sandbox put it into the details on 2026-12-28.
+     *
+     * @return list<string|null>
+     */
+    private function errorCodes(mixed $error): array
     {
-        return $response->json('error.errorCode') ?? $response->json('error.code');
+        $own = is_array($error) ? $this->text($error['errorCode'] ?? $error['code'] ?? null) : null;
+
+        return [$own, ...array_column($this->errors($error), 'code')];
     }
 
     /**

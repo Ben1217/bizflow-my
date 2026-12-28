@@ -122,19 +122,31 @@ function cityErrorOf(invoice) {
   return found && { code: 'CF340', message: `City is required. - ${found[0]}` }
 }
 
-/** LHDN takes a buyer without an ID only when every line has the classification of a consolidated invoice. */
-function isWronglyClassified(invoice) {
+const classificationsOf = invoice =>
+  invoice.InvoiceLine.map(line => line.Item[0].CommodityClassification[0].ItemClassificationCode[0]._)
+
+function isForGeneralPublic(invoice) {
   const buyer = Object.fromEntries((invoice.AccountingCustomerParty?.[0].Party[0].PartyIdentification ?? [])
     .map(({ ID: [{ schemeID, _ }] }) => [schemeID, _]))
   return buyer.TIN === GENERAL_PUBLIC_TIN && [buyer.BRN, buyer.NRIC].includes('NA')
-    && invoice.InvoiceLine.some(line => line.Item[0].CommodityClassification[0].ItemClassificationCode[0]._ !== CONSOLIDATED)
+}
+
+/** LHDN takes a buyer without an ID only when every line has the classification of a consolidated invoice. */
+const isWronglyClassified = invoice =>
+  isForGeneralPublic(invoice) && classificationsOf(invoice).some(code => code !== CONSOLIDATED)
+
+/** Seen in the sandbox for the general public. Whether it also applies to other buyers was not tested. */
+function mixedClassificationErrorOf(invoice) {
+  return isForGeneralPublic(invoice) && new Set(classificationsOf(invoice)).size > 1
+    ? { code: 'CF372', message: 'All line items should have the same classification code.' }
+    : undefined
 }
 
 /** Why a document is not accepted, or undefined when it is. */
 function refusalOf(invoice, client) {
   return invoice === null || client === CLIENT_ID_WHEN_REJECTED
     ? { code: 'CF321', message: 'The fake server rejects this document on purpose' }
-    : cityErrorOf(invoice)
+    : cityErrorOf(invoice) ?? mixedClassificationErrorOf(invoice)
 }
 
 async function handleSubmission(request, response, client, store) {
@@ -230,8 +242,8 @@ function handleSubmissionResult(submissionUid, response, client, store) {
   const [{ status }] = documentSummary
   return sendJson(response, 200, {
     submissionUid, documentCount: documentSummary.length, documentSummary,
-    // LHDN documents small letters, but the sandbox answers "Valid" and "Invalid".
-    overallStatus: status === 'Submitted' ? 'in progress' : status,
+    // LHDN documents "in progress" and small letters, but the sandbox answers "InProgress", "Valid" and "Invalid".
+    overallStatus: status === 'Submitted' ? 'InProgress' : status,
   })
 }
 
@@ -256,6 +268,12 @@ function reasonIn(body) {
   }
 }
 
+// As the sandbox answered on 2026-12-28, which is not the shape that LHDN documents.
+const refuseToCancel = (response, code, message) => sendJson(response, 400, { error: {
+  code: 'ValidationError', message: 'The document cannot be cancelled', target: 'Update Document Status',
+  details: [{ code, target: 'Document.UUID', message }],
+} })
+
 async function handleCancellation(uuid, request, response, client, store) {
   const reason = reasonIn(await readBody(request))
   const found = store.documents.find(item => item.client === client && item.uuid === uuid)
@@ -267,20 +285,20 @@ async function handleCancellation(uuid, request, response, client, store) {
   }
   const { status, dateTimeValidated } = viewOf(found, store.validationMs)
   if (status !== 'Valid') {
-    return sendError(response, 400, 'IncorrectState', `The document is ${status}`)
+    return refuseToCancel(response, 'IncorrectState', `The document is ${status}`)
   }
   if (client === CLIENT_ID_WHEN_TOO_LATE || Date.now() > Date.parse(dateTimeValidated) + store.cancelWindowMs) {
-    return sendError(response, 400, 'OperationPeriodOver', 'The time to cancel is over')
+    return refuseToCancel(response, 'OperationPeriodOver', 'The time to cancel is over')
   }
   if (client === CLIENT_ID_WHEN_REFERENCED) {
-    return sendError(response, 400, 'ActiveReferencingDocuments', 'Cancel the documents that refer to this one first')
+    return refuseToCancel(response, 'ActiveReferencingDocuments', 'Cancel the documents that refer to this one first')
   }
 
   const cancelled = { ...found, cancelledAt: new Date().toISOString(), cancelReason: reason }
   store.documents = store.documents.map(item => item === found ? cancelled : item)
   return client === CLIENT_ID_WHEN_CANCELLING_IS_LOST
     ? response.destroy()
-    : sendJson(response, 200, { uuid, status: 'Cancelled', error: null })
+    : sendJson(response, 200, { uuid, status: 'Cancelled' })
 }
 
 function handleSearch(url, response, client, store) {

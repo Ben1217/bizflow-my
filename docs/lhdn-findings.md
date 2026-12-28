@@ -48,6 +48,51 @@ LHDN shows a `totalDiscount` of 0 for all of them. It does not add up the discou
 So the number of an invalid invoice can be used again. LHDN does not stop a second *valid* invoice with the same number either, and
 only the app does. The fake server does not have `DV302`, because the app never sends such a document.
 
+## SB-3 to SB-5
+
+The original steps of SB-1 to SB-5 were not found. These were newly drafted on 2026-12-28, and run on the same day.
+
+### SB-3: general public, with mixed classifications
+
+| Document | Lines | Result |
+|---|---|---|
+| Draft in the app | `004` and `022` | The app refuses to issue it and names line 2. No number is used |
+| Copy `SB1-T3A` | `004` and `004` | Valid |
+| Copy `SB1-T3B` | `004` and `022` | Not accepted: `CF372`, "All line items should have the same classification code" |
+
+So the app is right to ask for `004` on every line. The text of `CF372` does not mention the general public. Whether LHDN also
+refuses mixed classifications for a **named** buyer was not tested, and the app allows them.
+
+### SB-4: the status while LHDN is validating
+
+`SB1-000006`, asked three times within about a second:
+
+| Time | Answer |
+|---|---|
+| 06:39:40 | LHDN has accepted the invoice |
+| 06:39:41, twice | Status 404, the submission is not found |
+| 06:39:42 | `overallStatus` is `InProgress`, but the document is `Valid` already |
+| 06:39:46 | The app shows it as valid, after its first check |
+
+The document status `Submitted` was not observed. The app waits five seconds before it asks, so it did not meet the 404. If it did,
+it would ask again.
+
+### SB-5: cancelling
+
+`SB1-000007` with two pens from the stock:
+
+| Step | Result |
+|---|---|
+| Issued | Valid, and the stock went from 300 to 298. The PDF has a QR code |
+| Cancelled through the app | Status 200, and cancelled at LHDN with our reason |
+| Afterwards | The stock is 300 again, with one movement. The PDF says CANCELLED and has no QR code |
+| Cancelled again, directly at LHDN | Status 400, with `IncorrectState` in the `details` |
+
+The `overallStatus` of the submission stays `Valid` after cancelling, and only the document is `Cancelled`.
+
+This found a mistake in the app: it did not look for the code in the `details`, so it would not have recognised an invoice that is
+cancelled already.
+
 ## Differences from the documentation
 
 | Subject | Documentation | Sandbox | In the app |
@@ -57,6 +102,9 @@ only the app does. The fake server does not have `DV302`, because the app never 
 | An identical request, status 422 | An error with the code `DuplicateSubmission` | `error` is only a sentence | Treats every 422 as a lost answer, and looks for the invoice first |
 | Too many requests, status 429 | A `Retry-After` header | No such header, and the seconds are in the `message` | Waits at least a minute anyway |
 | `overallStatus` of a finished submission | Small letters, such as `valid` | `Valid` and `Invalid` | Not affected |
+| `overallStatus` before the result | `in progress` | `InProgress` | Reads both |
+| A submission that was just accepted | – | Status 404 for about a second | Asks after five seconds |
+| Refusing to cancel, status 400 | The reason in `errorCode` | `code` is `ValidationError`, and the reason is the `code` in the `details` | Reads both |
 | `longId` of an invalid document | – | Empty text | Treated as none |
 
 The reasons of an invalid document do have the documented names, `errorCode`, `error` and `innerError`.
@@ -65,8 +113,8 @@ The reasons of an invalid document do have the documented names, `errorCode`, `e
 
 - **A seller can be a person.** The ID type `NRIC` with an individual TIN (`IG…`) is accepted.
 - **A buyer without an ID needs classification `004` on the line.** The General TIN `EI00000000010` with the ID `NA` was invalid with
-  `022` (`ERR236`), and so was state `17` (`CV317`). The app now refuses to issue such an invoice. That *every* line needs `004` is
-  how we read the rule. An invoice with mixed lines was not tested.
+  `022` (`ERR236`), and so was state `17` (`CV317`). The app now refuses to issue such an invoice. Every line needs
+  `004`, see SB-3.
 - **A document that was not accepted can be sent again with the same number.** `SB1-000001` was accepted after two refusals.
 - **An invalid document lists the errors of several steps at once**, here of steps 4 and 5.
 - **The QR code works.** Scanned from the PDF of `SB1-000002`, it opened LHDN's page for the invoice.
@@ -78,6 +126,7 @@ The reasons of an invalid document do have the documented names, `errorCode`, `e
 ## Not tested yet
 
 - Rate limits exactly. LHDN recommends 100 submissions a minute, but refused the tenth of a quick series
-- SB-1 to SB-5, whose steps are not in this repository
-- `overallStatus` while LHDN is still validating. The app expects `in progress`, as documented
-- The error format of refusals with status 400 or 403, and of cancelling
+- SB-1, the TIN check, and SB-2, an invoice to a named buyer with several taxes
+- Mixed classifications for a named buyer
+- Cancelling after 72 hours, or with a credit or debit note. The app expects the same format as for `IncorrectState`
+- The error format of other refusals with status 400 or 403
