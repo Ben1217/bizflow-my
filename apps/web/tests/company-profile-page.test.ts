@@ -14,6 +14,7 @@ const company = {
   id: companyId,
   name: 'Example Trading Sdn. Bhd.',
   tin: 'C1234567890',
+  registration_type: 'BRN',
   registration_number: '202001012345',
   sst_number: null,
   msic_code: '46900',
@@ -69,6 +70,7 @@ test('shows every profile field with its saved value', async () => {
   expect(values).toEqual({
     'Company name': 'Example Trading Sdn. Bhd.',
     'TIN': 'C1234567890',
+    'Registration type': 'BRN',
     'Registration number': '202001012345',
     'SST number': '',
     'MSIC code': '46900',
@@ -100,6 +102,21 @@ test('sends the whole profile and says it was saved', async () => {
   const { id, ...profile } = company
   expect(id).toBe(companyId)
   expect(body).toEqual({ ...profile, city: 'Ipoh', allow_negative_stock: true })
+})
+
+test('a person can choose MyKad as the registration type', async () => {
+  let body: unknown
+  save.mockImplementation(async (event) => {
+    body = await readBody(event)
+    return { data: company }
+  })
+  const page = await mountPage()
+
+  await field(page, 'Registration type').setValue('NRIC')
+  await field(page, 'Registration number').setValue('900101015555')
+  await page.get('form').trigger('submit')
+
+  await vi.waitFor(() => expect(body).toMatchObject({ registration_type: 'NRIC', registration_number: '900101015555' }))
 })
 
 test('disables the button while saving', async () => {

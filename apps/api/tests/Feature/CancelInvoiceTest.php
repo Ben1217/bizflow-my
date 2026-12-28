@@ -64,6 +64,11 @@ beforeEach(function () {
     ]);
     $this->saysValid = fn () => Http::response(['uuid' => 'DOCUMENT1', 'status' => 'Valid', 'longId' => 'LONG1']);
     $this->refusal = fn (string $code, int $status = 400) => fn () => Http::response(['error' => ['errorCode' => $code, 'error' => 'No']], $status);
+    // As the sandbox answered on 2026-12-28, which is not the shape that LHDN documents.
+    $this->sandboxRefusal = fn (string $code) => fn () => Http::response(['error' => [
+        'code' => 'ValidationError', 'message' => 'The document cannot be cancelled', 'target' => 'Update Document Status',
+        'details' => [['code' => $code, 'target' => 'Document.UUID', 'message' => 'LHDN says no']],
+    ]], 400);
 
     $this->cancel = fn (mixed $reason = 'Wrong buyer'): TestResponse => $this->postJson("{$this->url}/cancel", ['reason' => $reason]);
     $this->check = fn (): TestResponse => $this->postJson("{$this->url}/check");
@@ -225,6 +230,28 @@ test('a clear refusal of LHDN leaves the invoice as it was', function (string $c
     'of another taxpayer' => ['Forbidden', 403, 'LHDN refused to cancel this invoice: No'],
     'unknown' => ['NotFound', 404, 'LHDN refused to cancel this invoice: No'],
 ]);
+
+test('understands a refusal in the shape of the sandbox', function (string $code, string $message) {
+    $this->answer = ($this->sandboxRefusal)($code);
+
+    ($this->cancel)()->assertConflict()->assertJsonPath('message', fn (string $text): bool => str_contains($text, $message));
+
+    ($this->assertUnchanged)();
+    ($this->assertNothingPending)();
+})->with([
+    'too late' => ['OperationPeriodOver', 'only for 72 hours'],
+    'referenced' => ['ActiveReferencingDocuments', 'credit or debit note'],
+    'another reason' => ['SomethingElse', 'LHDN says no'],
+]);
+
+test('finds out that LHDN cancelled it already, in the shape of the sandbox', function () {
+    $this->answer = ($this->sandboxRefusal)('IncorrectState');
+    $this->details = fn () => Http::response(CANCELLED_AT_LHDN);
+
+    ($this->cancel)()->assertOk()->assertJsonPath('data.status', 'cancelled');
+
+    expect(($this->stock)())->toBe('10.0000');
+});
 
 test('nothing is pending when LHDN did not look at the request', function (Closure $answer, int $status) {
     $this->answer = $answer;

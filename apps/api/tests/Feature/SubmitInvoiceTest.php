@@ -128,8 +128,16 @@ test('shows why LHDN rejected an invoice, and keeps the reasons encrypted', func
             ['errorCode' => 'CF321', 'error' => 'Wrong date'], ['errorCode' => 'CV317', 'error' => 'Wrong state'],
         ]],
     ]]], 202), [['code' => 'CF321', 'message' => 'Wrong date'], ['code' => 'CV317', 'message' => 'Wrong state']]],
+    // The real answer of the sandbox on 2026-12-28, which has other names than the documentation.
+    'in the shape of the sandbox' => [fn () => Http::response(['submissionUid' => null, 'acceptedDocuments' => [], 'rejectedDocuments' => [[
+        'invoiceCodeNumber' => 'INV-000001',
+        'error' => ['code' => '2', 'message' => 'Validation Error', 'target' => 'INV-000001', 'propertyPath' => null, 'details' => [
+            ['code' => 'CF340', 'message' => 'City is required. - BUYER', 'target' => 'CityName', 'propertyPath' => 'Invoice', 'details' => null],
+        ]],
+    ]]], 202), [['code' => 'CF340', 'message' => 'City is required. - BUYER']]],
     'as a whole' => [fn () => Http::response(['error' => ['errorCode' => 'IncorrectSubmitter', 'error' => 'Not your TIN', 'innerError' => null]], 403),
         [['code' => 'IncorrectSubmitter', 'message' => 'Not your TIN']]],
+    'in plain text' => [fn () => Http::response(['error' => 'Not allowed'], 403), [['code' => null, 'message' => 'Not allowed']]],
     'without a reason' => [fn () => Http::response('', 400), [['code' => null, 'message' => 'LHDN gave no reason.']]],
 ]);
 
@@ -151,6 +159,8 @@ test('after a lost answer it looks for the invoice first, and never sends it twi
 })->with([
     'no answer' => [fn () => Http::failedConnection()],
     'an error' => [fn () => Http::response('Down', 503)],
+    // The real answer of the sandbox on 2026-12-28.
+    'a duplicate in the shape of the sandbox' => [fn () => Http::response(['error' => 'Request payload is identical to a previous payload sent in the last 10 Min. Try to submit payload after 590 seconds.'], 422)],
     'a duplicate' => [fn () => Http::response(['error' => ['errorCode' => 'DuplicateSubmission']], 422)],
     'a timeout at LHDN' => [fn () => Http::response('', 408)],
     'an answer about nothing' => [fn () => Http::response(['acceptedDocuments' => [], 'rejectedDocuments' => []], 202)],

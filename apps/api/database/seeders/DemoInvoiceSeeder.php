@@ -10,6 +10,7 @@ use App\Enums\PaymentMethod;
 use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\TaxRate;
 use App\Models\User;
@@ -174,6 +175,8 @@ class DemoInvoiceSeeder extends Seeder
      */
     private function issue(User $owner, Customer $customer, string $key, array $lines): SalesDocument
     {
+        // LHDN accepts no other classification for the general public.
+        $lines = array_map(fn (array $line): array => [...$line, 'classification_code' => Product::CONSOLIDATED], $lines);
         $draft = $this->draft($owner, $customer, $lines, 'This is a sample invoice.');
 
         return $this->issueInvoice->handle($draft, $draft->version, self::KEY.$key, $owner);

@@ -115,6 +115,14 @@ test('the ID number of the customer is not readable in the database, and not in 
         ->and(array_intersect(['company_snapshot', 'customer_snapshot', 'issue_key'], array_keys($response->json('data'))))->toBe([]);
 });
 
+test('the ID number of a seller who is a person is not in the answer', function () {
+    $this->company->update(['registration_type' => 'NRIC', 'registration_number' => '900101015555']);
+
+    $response = ($this->issue)(($this->draft)())->assertOk();
+
+    expect($response->content())->not->toContain('900101015555');
+});
+
 test('an issued invoice shows the seller and the buyer as they were then, and a draft has neither', function () {
     $id = ($this->draft)();
     $draft = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
@@ -127,7 +135,7 @@ test('an issued invoice shows the seller and the buyer as they were then, and a 
     });
 
     $issued = $this->getJson("{$this->url}/{$id}")->assertOk()->json('data');
-    expect($issued['seller'])->toEqual(Arr::except(COMPANY_DETAILS, 'msic_code'))
+    expect($issued['seller'])->toEqual(Arr::except(COMPANY_DETAILS, ['msic_code', 'registration_type']))
         ->and($issued['buyer'])->toEqual(Arr::except(CUSTOMER_DETAILS, ['id_type', 'id_value', 'is_general_public']));
 });
 
@@ -145,6 +153,21 @@ test('numbers follow each other without a gap, and each company has its own', fu
     $this->assertDatabaseHas('document_sequences', ['company_id' => $this->otherCompany->id, 'next_number' => 40]);
 });
 
+test('the numbers start with the prefix of this installation', function () {
+    config(['invoicing.number_prefix' => 'SB2']);
+
+    ($this->issue)(($this->draft)())->assertOk()->assertJsonPath('data.number', 'SB2-000001');
+});
+
+test('nothing is issued with a prefix that cannot be part of a number', function (mixed $prefix) {
+    config(['invoicing.number_prefix' => $prefix]);
+    $id = ($this->draft)();
+
+    ($this->issue)($id)->assertServerError();
+
+    ($this->assertNothingIssued)($id);
+})->with(['empty' => '', 'missing' => null, 'with a space' => 'SB 2', 'with a line break' => "SB2\n", 'too long' => str_repeat('A', 21)]);
+
 // Adding a row that exists locks it for reading, and then invoices issued at the same moment block each other.
 test('the row that counts the numbers is only added for the first invoice', function () {
     $inserts = 0;
@@ -159,7 +182,7 @@ test('the row that counts the numbers is only added for the first invoice', func
 });
 
 test('T-2: everything that is missing is returned together, and nothing changes', function () {
-    $this->company->forceFill(array_fill_keys(array_keys(array_diff_key(COMPANY_DETAILS, ['name' => 0])), null))->save();
+    $this->company->forceFill(array_fill_keys(array_keys(array_diff_key(COMPANY_DETAILS, ['name' => 0, 'registration_type' => 0])), null))->save();
     $customer = customerIn($this->company);
     $id = ($this->draft)([
         'customer_id' => $customer->id,
@@ -267,7 +290,8 @@ test('a TIN that LHDN does not accept stops the invoice', function () {
 });
 
 test('any other TIN can be issued, with a warning when it helps', function (array $details, ?string $warning) {
-    $id = ($this->draft)();
+    $code = ($details['is_general_public'] ?? false) ? '004' : '022';
+    $id = ($this->draft)(['lines' => [($this->line)(['classification_code' => $code])]]);
     currentCompany()->runFor($this->company, fn () => $this->customer->fill($details)->save()
         && $this->customer->forceFill(['tin_status' => $details['tin_status'] ?? 'not_checked'])->save());
 
@@ -286,8 +310,25 @@ test('any other TIN can be issued, with a warning when it helps', function (arra
 
 test('a customer of the general public needs only a name', function () {
     $public = customerIn($this->company, ['is_general_public' => true]);
+    $lines = [($this->line)(['classification_code' => '004'])];
 
-    ($this->issue)(($this->draft)(['customer_id' => $public->id]))->assertOk();
+    ($this->issue)(($this->draft)(['customer_id' => $public->id, 'lines' => $lines]))->assertOk();
+});
+
+test('every line for the general public needs the classification that LHDN accepts for it', function () {
+    $public = customerIn($this->company, ['is_general_public' => true]);
+    $id = ($this->draft)(['customer_id' => $public->id, 'lines' => [
+        ($this->line)(['classification_code' => '004']),
+        ($this->line)(['classification_code' => '022']),
+        ($this->line)(['classification_code' => null]),
+    ]]);
+
+    ($this->issue)($id)->assertUnprocessable()->assertJsonPath('errors', [
+        'lines.1.classification_code' => ['Line 2: choose classification 004 (Consolidated e-Invoice), because the customer is the general public.'],
+        'lines.2.classification_code' => ['Line 3: choose classification 004 (Consolidated e-Invoice), because the customer is the general public.'],
+    ]);
+
+    ($this->assertNothingIssued)($id);
 });
 
 test('an invoice may be due on the day it is issued, or have no due date', function (?string $dueDate) {

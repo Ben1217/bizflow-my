@@ -4,7 +4,9 @@ use App\Models\Company;
 use App\Models\SalesDocument;
 use App\MyInvois\InvoiceDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -163,15 +165,33 @@ test('leaves out what is empty', function () {
         ->and($document['InvoiceLine'][0]['InvoicedQuantity'][0])->toBe(['_' => 1]);
 });
 
+test('sends the ID of a seller who has no business registration with its own type', function () {
+    $this->company->update(['tin' => 'IG12345678901', 'registration_type' => 'NRIC', 'registration_number' => '900101015555']);
+
+    expect(identifiers(($this->document)(issuedIn($this->company)), 'AccountingSupplierParty'))
+        ->toBe([['TIN', 'IG12345678901'], ['NRIC', '900101015555'], ['SST', 'NA'], ['TTX', 'NA']]);
+});
+
+test('an invoice from before the registration type was known has a business registration number', function () {
+    $invoice = issuedIn($this->company);
+    DB::table('sales_documents')->where('id', $invoice->id)
+        ->update(['company_snapshot' => json_encode(Arr::except($invoice->company_snapshot, 'registration_type'))]);
+
+    expect(identifiers(($this->document)($invoice), 'AccountingSupplierParty')[1])->toBe(['BRN', '202001234567']);
+});
+
 test('uses the fixed values of LHDN for the general public', function () {
     $customer = customerIn($this->company, ['name' => 'Walk-in Ali', 'is_general_public' => true]);
-    $document = ($this->document)(issuedIn($this->company, changes: ['customer_id' => $customer->id]));
+    $document = ($this->document)(issuedIn($this->company, changes: [
+        'customer_id' => $customer->id, 'lines' => [($this->line)(['classification_code' => '004'])],
+    ]));
 
     expect(identifiers($document, 'AccountingCustomerParty'))
         ->toBe([['TIN', 'EI00000000010'], ['BRN', 'NA'], ['SST', 'NA'], ['TTX', 'NA']])
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PartyLegalEntity.RegistrationName'))->toBe('General Public')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.Contact.Telephone'))->toBe('NA')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.AddressLine.Line'))->toBe('NA')
+        ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.CityName'))->toBe('NA')
         ->and(valueAt($document, 'AccountingCustomerParty.Party.PostalAddress.CountrySubentityCode'))->toBe('17');
 });
 

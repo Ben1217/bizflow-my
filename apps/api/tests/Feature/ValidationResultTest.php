@@ -186,13 +186,13 @@ test('an unclear answer never decides anything', function (Closure $answer) {
     'a status that is no text' => [fn () => Http::response(['documentSummary' => [['uuid' => 'DOCUMENT1', 'status' => ['Valid']]]])],
 ]);
 
-test('a submission in progress that lists no documents yet is not a problem', function () {
-    $this->result = fn () => Http::response(['overallStatus' => 'in progress', 'documentSummary' => []]);
+test('a submission in progress that lists no documents yet is not a problem', function (string $overallStatus) {
+    $this->result = fn () => Http::response(['overallStatus' => $overallStatus, 'documentSummary' => []]);
 
     ($this->work)()->assertReleased(5);
 
     expect(($this->shown)()['problem'])->toBeNull();
-});
+})->with(['as documented' => 'in progress', 'as in the sandbox' => 'InProgress']);
 
 test('waits as long as LHDN asks', function () {
     $this->result = fn () => Http::response('', 429, ['Retry-After' => '400']);

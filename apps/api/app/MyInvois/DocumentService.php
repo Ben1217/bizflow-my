@@ -42,6 +42,9 @@ class DocumentService
     // As long as LHDN allows, and as our column.
     private const LONGEST_REASON = 300;
 
+    // LHDN documents the first one, and the sandbox answered with the second one on 2026-12-28.
+    private const IN_PROGRESS = ['in progress', 'InProgress'];
+
     private const DATE_FORMAT = 'Y-m-d\TH:i:s\Z';
 
     // MyInvois started in 2024. An earlier time is only how LHDN writes "none".
@@ -66,8 +69,9 @@ class DocumentService
             $response->successful() => $this->outcome($response, $number),
             $response->status() === 401 => Answer::tokenRefused(),
             $response->status() === 429 => Answer::notTaken($this->retryAfter($response)),
-            // LHDN got the same document shortly before, so an earlier answer was lost.
-            $response->status() === 422 && $response->json('error.errorCode') === 'DuplicateSubmission' => Answer::unknown($this->retryAfter($response)),
+            // LHDN got the same document shortly before, so an earlier answer was lost. It documents the status only for
+            // this, and the sandbox gives a sentence instead of the documented code.
+            $response->status() === 422 => Answer::unknown($this->retryAfter($response)),
             in_array($response->status(), self::REFUSALS, true) => Answer::rejected($this->errors($response->json('error'))),
             default => Answer::unknown($this->retryAfter($response)),
         };
@@ -125,7 +129,7 @@ class DocumentService
         }
 
         $document = $this->itemAbout($documentUuid, $response->json('documentSummary'), 'uuid');
-        if ($document === null && $response->json('overallStatus') === 'in progress') {
+        if ($document === null && in_array($response->json('overallStatus'), self::IN_PROGRESS, true)) {
             return new Validation(ValidationKind::InProgress);
         }
         if (($document['status'] ?? null) !== 'Invalid') {
@@ -168,12 +172,15 @@ class DocumentService
 
     private function cancelRefusal(Response $response): Cancellation
     {
-        return match ($response->json('error.errorCode')) {
-            'OperationPeriodOver' => new Cancellation(CancellationKind::TooLate),
-            'ActiveReferencingDocuments' => new Cancellation(CancellationKind::Referenced),
+        $error = $response->json('error');
+        $codes = $this->errorCodes($error);
+
+        return match (true) {
+            in_array('OperationPeriodOver', $codes, true) => new Cancellation(CancellationKind::TooLate),
+            in_array('ActiveReferencingDocuments', $codes, true) => new Cancellation(CancellationKind::Referenced),
             // LHDN also says this about a document that is cancelled already.
-            'IncorrectState' => new Cancellation(CancellationKind::Unclear),
-            default => new Cancellation(CancellationKind::Refused, $this->errors($response->json('error'))[0]['message']),
+            in_array('IncorrectState', $codes, true) => new Cancellation(CancellationKind::Unclear),
+            default => new Cancellation(CancellationKind::Refused, $this->errors($error)[0]['message']),
         };
     }
 
@@ -295,16 +302,32 @@ class DocumentService
     }
 
     /**
+     * LHDN documents the code in the error itself, but the sandbox put it into the details on 2026-12-28.
+     *
+     * @return list<string|null>
+     */
+    private function errorCodes(mixed $error): array
+    {
+        $own = is_array($error) ? $this->text($error['errorCode'] ?? $error['code'] ?? null) : null;
+
+        return [$own, ...array_column($this->errors($error), 'code')];
+    }
+
+    /**
+     * LHDN documents "errorCode", "error" and "innerError", but the sandbox answered a submission with "code",
+     * "message" and "details" on 2026-12-28.
+     *
      * @return list<array{code: string|null, message: string}>
      */
     private function errors(mixed $error): array
     {
-        $error = is_array($error) ? $error : [];
+        $error = is_array($error) ? $error : ['message' => $error];
         // The error itself only names the step, and the ones inside say what is wrong.
-        $inner = is_array($error['innerError'] ?? null) ? array_filter($error['innerError'], is_array(...)) : [];
+        $inner = $error['innerError'] ?? $error['details'] ?? null;
+        $inner = is_array($inner) ? array_filter($inner, is_array(...)) : [];
         $errors = array_map(fn (array $item): array => [
-            'code' => $this->text($item['errorCode'] ?? null),
-            'message' => $this->text($item['error'] ?? null) ?? 'LHDN gave no reason.',
+            'code' => $this->text($item['errorCode'] ?? $item['code'] ?? null),
+            'message' => $this->text($item['error'] ?? $item['message'] ?? null) ?? 'LHDN gave no reason.',
         ], $inner === [] ? [$error] : $inner);
 
         return array_slice(array_values($errors), 0, self::MOST_ERRORS);

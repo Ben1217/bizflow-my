@@ -1,0 +1,41 @@
+# Runs a second copy of the app that sends its invoices to LHDN's real sandbox, never to production:
+#   docker compose -f compose.yaml -f compose.sandbox.yaml up -d --wait
+# It has its own project name, and so its own database and Redis. Invoices of the fake server can never reach LHDN from here.
+name: invoicedesk-sandbox
+
+x-sandbox: &sandbox
+  # The Identity Service has the same address as the API. From https://sdk.myinvois.hasil.gov.my/faq/ (read 2026-12-27)
+  MYINVOIS_IDENTITY_URL: https://preprod-api.myinvois.hasil.gov.my
+  MYINVOIS_API_URL: https://preprod-api.myinvois.hasil.gov.my
+  MYINVOIS_PORTAL_URL: https://preprod.myinvois.hasil.gov.my
+  INVOICE_NUMBER_PREFIX: ${SANDBOX_NUMBER_PREFIX:?Set it in .env, and choose a new one whenever you reset the sandbox database}
+
+services:
+
+  app:
+    environment: *sandbox
+
+  horizon:
+    environment: *sandbox
+
+  scheduler:
+    environment: *sandbox
+
+  fake-myinvois:
+    profiles: ["never"]
+
+  # Both copies share the source code, but not what Nuxt builds from it
+  web-dev:
+    volumes:
+      - web_nuxt:/app/.nuxt
+
+  mailpit:
+    ports: !override
+      - "127.0.0.1:8026:8025"
+
+  caddy:
+    ports: !override
+      - "127.0.0.1:8081:80"
+
+volumes:
+  web_nuxt:

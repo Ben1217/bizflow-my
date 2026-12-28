@@ -97,7 +97,7 @@ test('accepts a document once, and finds it by its moment of issue', async () =>
 
   const again = await submit(headers, submissionOf('INV-000001'))
   assert.equal(again.status, 422)
-  assert.equal((await again.json()).error.errorCode, 'DuplicateSubmission')
+  assert.match((await again.json()).error, /^Request payload is identical/)
   assert.deepEqual((await (await search(headers, '2026-12-27T03:00:00Z', '2026-12-27T03:00:01Z')).json()).result, [])
   assert.deepEqual((await (await search(await login('other-shop'))).json()).result, [])
 })
@@ -107,7 +107,7 @@ test('rejects a document whose hash is wrong, or for the client that stands for 
     const body = await (await submit(await login(client), submissionOf('INV-000002', hash))).json()
 
     assert.deepEqual(body.acceptedDocuments, [])
-    assert.equal(body.rejectedDocuments[0].error.innerError[0].errorCode, 'CF321')
+    assert.equal(body.rejectedDocuments[0].error.details[0].code, 'CF321')
   }
 })
 
@@ -139,7 +139,7 @@ test('a document is in progress first, and then valid', async () => {
   const second = await result()
 
   assert.equal(second.submissionUid, submissionUid)
-  assert.equal(second.overallStatus, 'valid')
+  assert.equal(second.overallStatus, 'Valid')
   assert.equal(second.documentSummary[0].uuid, uuid)
   assert.equal(second.documentSummary[0].status, 'Valid')
   assert.match(second.documentSummary[0].longId, /^\w+$/)
@@ -159,7 +159,7 @@ test('the clients that stand for it get an invalid document with reasons, or nev
   const step = body.validationResults.validationSteps.find(({ status }) => status === 'Invalid')
   assert.equal(step.error.innerError[0].errorCode, 'CV317')
 
-  assert.equal((await endless.result()).overallStatus, 'in progress')
+  assert.equal((await endless.result()).overallStatus, 'InProgress')
   assert.equal((await endless.result()).documentSummary[0].status, 'Submitted')
 })
 
@@ -187,7 +187,7 @@ test('a document that is not valid has no public page', async () => {
   const { uuid, result } = await submitted('invalid-all', 'INV-000011')
   await validated()
 
-  assert.equal((await result()).documentSummary[0].longId, null)
+  assert.equal((await result()).documentSummary[0].longId, '')
   assert.equal((await fetch(`${baseUrl}/${uuid}/share/null`)).status, 404)
 })
 
@@ -237,13 +237,13 @@ const cancel = ({ headers, uuid }, body = { status: 'cancelled', reason: 'Wrong 
 
 test('cancels a valid document once, and closes its public page', async () => {
   const document = await submitted('shop', 'INV-000020')
-  assert.equal((await (await cancel(document)).json()).error.errorCode, 'IncorrectState')
+  assert.equal((await (await cancel(document)).json()).error.details[0].code, 'IncorrectState')
   await validated()
   const [{ longId }] = (await document.result()).documentSummary
 
   const response = await cancel(document)
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { uuid: document.uuid, status: 'Cancelled', error: null })
+  assert.deepEqual(await response.json(), { uuid: document.uuid, status: 'Cancelled' })
 
   const [summary] = (await document.result()).documentSummary
   assert.equal(summary.status, 'Cancelled')
@@ -254,7 +254,7 @@ test('cancels a valid document once, and closes its public page', async () => {
 
   const again = await cancel(document)
   assert.equal(again.status, 400)
-  assert.equal((await again.json()).error.errorCode, 'IncorrectState')
+  assert.equal((await again.json()).error.details[0].code, 'IncorrectState')
 })
 
 test('refuses to cancel without a good reason, or for somebody else', async () => {
@@ -275,8 +275,8 @@ test('the clients that stand for it cannot cancel, or never get the answer', asy
   const lost = await submitted('cancel-lost-answer', 'INV-000024')
   await validated()
 
-  assert.equal((await (await cancel(late)).json()).error.errorCode, 'OperationPeriodOver')
-  assert.equal((await (await cancel(referenced)).json()).error.errorCode, 'ActiveReferencingDocuments')
+  assert.equal((await (await cancel(late)).json()).error.details[0].code, 'OperationPeriodOver')
+  assert.equal((await (await cancel(referenced)).json()).error.details[0].code, 'ActiveReferencingDocuments')
   await assert.rejects(cancel(lost))
   assert.equal((await lost.result()).documentSummary[0].status, 'Cancelled')
 })
@@ -290,5 +290,61 @@ test('nobody can cancel after the time is over', async (context) => {
   const response = await fetch(`${url}/api/v1.0/documentsubmissions`, { method: 'POST', headers, body: submissionOf('INV-000025') })
   const { acceptedDocuments: [{ uuid }] } = await response.json()
 
-  assert.equal((await (await cancel({ headers, uuid }, undefined, url)).json()).error.errorCode, 'OperationPeriodOver')
+  assert.equal((await (await cancel({ headers, uuid }, undefined, url)).json()).error.details[0].code, 'OperationPeriodOver')
+})
+
+test('rejects a buyer without a city, as the sandbox does', async () => {
+  const party = city => [{ Party: [{ PostalAddress: [{ CityName: [{ _: city }] }] }] }]
+  const send = async (number, city) => {
+    const document = JSON.stringify({ Invoice: [{
+      ID: [{ _: number }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }], AccountingCustomerParty: party(city),
+    }] })
+    const response = await fetch(`${baseUrl}/api/v1.0/documentsubmissions/`, {
+      method: 'POST',
+      headers: await login('shop'),
+      body: JSON.stringify({ documents: [{
+        format: 'JSON', document: Buffer.from(document).toString('base64'),
+        documentHash: createHash('sha256').update(document).digest('hex'), codeNumber: number,
+      }] }),
+    })
+    return response.json()
+  }
+
+  assert.equal((await send('INV-000030', '')).rejectedDocuments[0].error.details[0].code, 'CF340')
+  assert.equal((await send('INV-000031', 'NA')).acceptedDocuments.length, 1)
+})
+
+test('finds an invoice to the general public invalid without the consolidated classification, as the sandbox does', async () => {
+  const headers = await login('shop')
+  const id = (schemeID, value) => ({ ID: [{ _: value, schemeID }] })
+  const send = async (number, ...codes) => {
+    const document = JSON.stringify({ Invoice: [{
+      ID: [{ _: number }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }],
+      AccountingCustomerParty: [{ Party: [{
+        PartyIdentification: [id('TIN', 'EI00000000010'), id('BRN', 'NA')], PostalAddress: [{ CityName: [{ _: 'NA' }] }],
+      }] }],
+      InvoiceLine: codes.map(code => ({ Item: [{ CommodityClassification: [{ ItemClassificationCode: [{ _: code }] }] }] })),
+    }] })
+    const response = await fetch(`${baseUrl}/api/v1.0/documentsubmissions/`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ documents: [{
+        format: 'JSON', document: Buffer.from(document).toString('base64'),
+        documentHash: createHash('sha256').update(document).digest('hex'), codeNumber: number,
+      }] }),
+    })
+    return response.json()
+  }
+  const detailsOf = async (number, ...codes) => {
+    const [{ uuid }] = (await send(number, ...codes)).acceptedDocuments
+    await new Promise(resolve => setTimeout(resolve, VALIDATION_MS * 2))
+    return (await fetch(`${baseUrl}/api/v1.0/documents/${uuid}/details`, { headers })).json()
+  }
+
+  const invalid = await detailsOf('INV-000040', '022', '022')
+  const codes = invalid.validationResults.validationSteps.flatMap(step => step.error?.innerError.map(error => error.errorCode) ?? [])
+  assert.equal(invalid.status, 'Invalid')
+  assert.equal(invalid.longId, '')
+  assert.deepEqual(codes, ['CV317', 'ERR236'])
+  assert.equal((await detailsOf('INV-000041', '004', '004')).status, 'Valid')
+  assert.equal((await send('INV-000042', '004', '022')).rejectedDocuments[0].error.details[0].code, 'CF372')
 })

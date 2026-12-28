@@ -6,6 +6,7 @@ use App\Enums\TaxType;
 use App\Enums\TinStatus;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\SalesDocumentLine;
 use App\MyInvois\MalaysianState;
@@ -112,9 +113,10 @@ class MissingInvoiceDetails
             return ['lines' => 'Add at least one line.'];
         }
 
+        $isForGeneralPublic = $draft->customer?->is_general_public === true;
         $messages = [];
         foreach ($draft->lines->values() as $index => $line) {
-            foreach ($this->problemsOf($line) as $field => $problem) {
+            foreach ($this->problemsOf($line, $isForGeneralPublic) as $field => $problem) {
                 $messages["lines.{$index}.{$field}"] = 'Line '.($index + 1).": {$problem}";
             }
         }
@@ -125,13 +127,18 @@ class MissingInvoiceDetails
     /**
      * @return array<string, string>
      */
-    private function problemsOf(SalesDocumentLine $line): array
+    private function problemsOf(SalesDocumentLine $line, bool $isForGeneralPublic): array
     {
         $lacksReason = $line->tax_type_code === TaxType::Exempt && blank($line->tax_exemption_reason);
 
         return array_filter([
             'description' => blank($line->description) ? 'add a description.' : null,
-            'classification_code' => blank($line->classification_code) ? 'choose a classification.' : null,
+            'classification_code' => match (true) {
+                // Otherwise LHDN finds the invoice invalid with ERR236 and CV317.
+                $isForGeneralPublic && $line->classification_code !== Product::CONSOLIDATED => 'choose classification '.Product::CONSOLIDATED.' (Consolidated e-Invoice), because the customer is the general public.',
+                blank($line->classification_code) => 'choose a classification.',
+                default => null,
+            },
             // Drafts from before the codes were checked can still have another one.
             'unit_code' => blank($line->unit_code) || UnitCodes::has($line->unit_code) ? null : UnitCodes::HELP,
             'tax_rate_id' => match (true) {

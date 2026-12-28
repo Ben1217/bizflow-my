@@ -20,6 +20,7 @@ class CompanyResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'tin' => $this->tin,
+            'registration_type' => $this->registration_type,
             'registration_number' => $this->registration_number,
             'sst_number' => $this->sst_number,
             'msic_code' => $this->msic_code,

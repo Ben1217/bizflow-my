@@ -3,7 +3,7 @@
 const fields = [
   { name: 'name', label: 'Company name', maxlength: 300, required: true },
   { name: 'tin', label: 'TIN', maxlength: 14 },
-  { name: 'registration_number', label: 'Registration number', maxlength: 20 },
+  { name: 'registration_number', label: 'Registration number', maxlength: 20, hint: 'For a MyKad, its 12 digits' },
   { name: 'sst_number', label: 'SST number', maxlength: 35 },
   { name: 'msic_code', label: 'MSIC code', maxlength: 5, hint: 'Five digits' },
   { name: 'address_line_1', label: 'Address line 1', maxlength: 150 },
@@ -25,7 +25,7 @@ const fields = [
 }[]
 
 type FieldName = typeof fields[number]['name']
-type Profile = Record<FieldName, string | null> & { allow_negative_stock: boolean }
+type Profile = Record<FieldName, string | null> & { registration_type: string, allow_negative_stock: boolean }
 type FieldErrors = Partial<Record<keyof Profile, string[]>>
 
 const HTTP_NOT_FOUND = 404
@@ -47,6 +47,7 @@ const formElement = useTemplateRef('formElement')
 function toForm(profile: Profile): Profile {
   return {
     ...Object.fromEntries(fields.map(({ name }) => [name, profile[name]])) as Record<FieldName, string | null>,
+    registration_type: profile.registration_type,
     allow_negative_stock: profile.allow_negative_stock,
   }
 }
@@ -132,32 +133,44 @@ useSeoMeta({ title: 'Company profile - InvoiceDesk' })
       class="form"
       @submit.prevent="save"
     >
-      <div
+      <template
         v-for="field in fields"
         :key="field.name"
-        class="field"
       >
-        <label :for="field.name">{{ field.label }}</label>
-        <input
-          :id="field.name"
-          v-model="form[field.name]"
-          :type="'type' in field ? field.type : 'text'"
-          :maxlength="field.maxlength"
-          :required="'required' in field"
-          :aria-invalid="fieldErrors[field.name] ? true : undefined"
-          :aria-describedby="describedBy(field.name, 'hint' in field ? field.hint : undefined)"
-        >
-        <span
-          v-if="fieldErrors[field.name]"
-          :id="`${field.name}-error`"
-          class="field-error"
-        >{{ fieldErrors[field.name]?.join(' ') }}</span>
-        <span
-          v-else-if="'hint' in field"
-          :id="`${field.name}-hint`"
-          class="hint"
-        >{{ field.hint }}</span>
-      </div>
+        <FormField
+          v-if="field.name === 'registration_number'"
+          v-model="form.registration_type"
+          name="registration_type"
+          label="Registration type"
+          type="select"
+          :options="idTypes"
+          required
+          hint="Choose MyKad if you sell as a person without a registered business"
+          :errors="fieldErrors.registration_type"
+        />
+        <div class="field">
+          <label :for="field.name">{{ field.label }}</label>
+          <input
+            :id="field.name"
+            v-model="form[field.name]"
+            :type="'type' in field ? field.type : 'text'"
+            :maxlength="field.maxlength"
+            :required="'required' in field"
+            :aria-invalid="fieldErrors[field.name] ? true : undefined"
+            :aria-describedby="describedBy(field.name, 'hint' in field ? field.hint : undefined)"
+          >
+          <span
+            v-if="fieldErrors[field.name]"
+            :id="`${field.name}-error`"
+            class="field-error"
+          >{{ fieldErrors[field.name]?.join(' ') }}</span>
+          <span
+            v-else-if="'hint' in field"
+            :id="`${field.name}-hint`"
+            class="hint"
+          >{{ field.hint }}</span>
+        </div>
+      </template>
       <FormField
         v-model="form.allow_negative_stock"
         name="allow_negative_stock"
