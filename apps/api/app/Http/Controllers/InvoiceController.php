@@ -16,7 +16,8 @@ use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\SalesDocument;
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
+use App\MyInvois\WaitingInvoices;
+use App\Tenancy\CompanyBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -27,6 +28,9 @@ class InvoiceController extends Controller
 {
     private const PER_PAGE = 20;
 
+    // Not a status of its own, but the list filters by it in the same way.
+    private const NEEDS_ATTENTION = 'needs_attention';
+
     public function __construct(private readonly DraftInvoices $draftInvoices) {}
 
     #[Authorize('viewAny', SalesDocument::class)]
@@ -34,15 +38,17 @@ class InvoiceController extends Controller
     {
         $request->validate([
             'search' => ['nullable', 'string', 'max:300'],
-            'status' => ['bail', 'nullable', 'string', Rule::enum(DocumentStatus::class)],
+            'status' => ['bail', 'nullable', 'string', Rule::in([self::NEEDS_ATTENTION, ...array_column(DocumentStatus::cases(), 'value')])],
         ]);
 
         // IDs start with the time of creation, so this shows the newest invoices first.
         return InvoiceListResource::collection(
             SalesDocument::query()
-                ->with('customer')
+                ->with(['customer', 'submissions'])
                 ->withAmountPaid()
-                ->when($request->filled('status'), fn (Builder $query) => $query->where('status', $request->input('status')))
+                ->when($request->filled('status'), fn (CompanyBuilder $query) => $request->input('status') === self::NEEDS_ATTENTION
+                    ? $query->tap(WaitingInvoices::needingAttention(...))
+                    : $query->where('status', $request->input('status')))
                 ->matching($request->string('search')->value())
                 ->orderByDesc('id')
                 ->paginate(self::PER_PAGE),

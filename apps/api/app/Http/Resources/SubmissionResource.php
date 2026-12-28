@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\SubmissionStatus;
 use App\Models\SalesDocument;
 use App\MyInvois\ValidationLink;
+use App\MyInvois\WaitingInvoices;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -36,6 +37,7 @@ class SubmissionResource extends JsonResource
             'errors' => $submission->errors ?? [],
             'problem' => $submission?->problem,
             'retry_at' => $submission?->retry_at,
+            'attention' => WaitingInvoices::attention($this->resource),
         ];
     }
 }

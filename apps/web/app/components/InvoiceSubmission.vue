@@ -11,6 +11,21 @@ const heading = useTemplateRef('heading')
 const message = ref('')
 const isChecking = ref(false)
 
+const attentionText = computed(() => {
+  switch (submission.attention) {
+    case 'reconciliation':
+      return 'It is not clear whether LHDN has this invoice.'
+    case 'login_refused':
+      return 'LHDN refused the login details of this company.'
+    case 'unexpected':
+      return 'Something went wrong in this app.'
+    case 'timed_out':
+      return 'The app no longer tries by itself.'
+    default:
+      return ''
+  }
+})
+
 const waitingText = computed(() => {
   switch (submission.problem) {
     case 'login_refused':
@@ -118,6 +133,13 @@ async function check() {
       class="request-error"
     >
       {{ requestError }}
+    </p>
+
+    <p
+      v-if="attentionText"
+      class="attention"
+    >
+      <strong>Needs attention:</strong> {{ attentionText }}
     </p>
 
     <template v-if="isWithLhdn">
@@ -238,6 +260,10 @@ async function check() {
 <style scoped>
 .actions {
   flex-wrap: wrap;
+}
+
+.attention {
+  color: #92400e;
 }
 
 .document-id {

@@ -5,11 +5,14 @@ namespace App\Http\Resources;
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
 use App\Models\SalesDocument;
+use App\MyInvois\WaitingInvoices;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Only what the list shows, so that lines and notes are not sent for a whole page of invoices.
+ *
+ * @property SalesDocument $resource
  *
  * @mixin SalesDocument
  */
@@ -24,6 +27,7 @@ class InvoiceListResource extends JsonResource
             'id' => $this->id,
             'number' => $this->number,
             'status' => $this->status,
+            'needs_attention' => WaitingInvoices::attention($this->resource) !== null,
             'customer_name' => $this->customerName(),
             'issue_date' => $this->issue_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),

@@ -13,7 +13,7 @@ const party = {
   name: 'Kedai Maju', tin: 'C2584563200', sst_number: null, phone: '+60123456789', email: null, address_line_1: '12 Jalan Besar',
   address_line_2: null, address_line_3: null, postcode: '50480', city: 'Kuala Lumpur', state: '14', country_code: 'MYS',
 }
-const waiting = { is_connected: true, uuid: null as string | null, submitted_at: null as string | null, validated_at: null as string | null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null, validation_link: null as string | null }
+const waiting = { is_connected: true, uuid: null as string | null, submitted_at: null as string | null, validated_at: null as string | null, errors: [] as unknown[], problem: null as string | null, retry_at: null as string | null, attention: null as string | null, validation_link: null as string | null }
 
 function invoiceWith(status: string, lhdn: Partial<typeof waiting> = {}) {
   return {
@@ -82,6 +82,24 @@ test.each([
   expect(section(page).text().replace(/\s+/g, ' ')).toContain(text)
   expect(section(page).find('a').exists()).toBe('problem' in lhdn && lhdn.problem === 'login_refused')
   expect(names(page)).toEqual(['Check with LHDN'])
+})
+
+test.each([
+  ['queued', 'login_refused', 'LHDN refused the login details of this company.'],
+  ['needs_reconciliation', 'reconciliation', 'It is not clear whether LHDN has this invoice.'],
+  ['queued', 'unexpected', 'Something went wrong in this app.'],
+  ['queued', 'timed_out', 'The app no longer tries by itself.'],
+  ['submitted', 'timed_out', 'The app no longer tries by itself.'],
+])('a %s invoice that needs the user because of %s says why', async (status, attention, text) => {
+  const page = await openPage(status === 'submitted' ? submittedWith({ attention }) : invoiceWith(status, { attention }))
+
+  expect(section(page).get('.attention').text().replace(/\s+/g, ' ')).toBe(`Needs attention: ${text}`)
+})
+
+test('an invoice that the app goes on with needs no attention', async () => {
+  const page = await openPage(invoiceWith('queued'))
+
+  expect(page.text()).not.toContain('Needs attention')
 })
 
 test('a submitted invoice of a company without a connection links to the page that makes one', async () => {

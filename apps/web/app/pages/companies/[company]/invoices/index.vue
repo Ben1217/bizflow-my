@@ -4,6 +4,7 @@ interface InvoiceRow {
   // Empty until the invoice is issued.
   number: string | null
   status: InvoiceStatus
+  needs_attention: boolean
   customer_name: string | null
   issue_date: string | null
   due_date: string | null
@@ -18,9 +19,14 @@ const route = useRoute()
 const { list, error, isLoading, refresh } = usePagedList<InvoiceRow>(`${paths.api}/invoices`, ['status', 'search'])
 const { requestError, isPending, duplicate } = useDuplicateInvoice()
 
+const tabs = [{ value: 'needs_attention', label: 'Needs attention' }, ...invoiceStatuses]
+
 const emptyMessage = computed(() => {
   if (route.query.search) {
     return 'No invoice matches this search.'
+  }
+  if (route.query.status === 'needs_attention') {
+    return 'No invoice needs attention.'
   }
   return route.query.status ? 'There are no invoices with this status.' : 'There are no invoices yet.'
 })
@@ -42,7 +48,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
     >
       Add invoice
     </NuxtLink>
-    <StatusTabs :options="invoiceStatuses" />
+    <StatusTabs :options="tabs" />
     <SearchField label="Search by number or customer" />
     <p
       v-if="requestError"
@@ -120,7 +126,13 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
                 {{ invoice.number ?? '–' }}
               </td>
               <td>{{ invoice.customer_name ?? '–' }}</td>
-              <td>{{ invoiceStatusLabel(invoice.status) }}</td>
+              <td>
+                {{ invoiceStatusLabel(invoice.status) }}
+                <strong
+                  v-if="invoice.needs_attention"
+                  class="attention"
+                >Needs attention</strong>
+              </td>
               <td class="amount">
                 {{ invoice.issue_date ? formatDate(invoice.issue_date) : '–' }}
               </td>
@@ -162,3 +174,10 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
 </template>
 
 <style scoped src="~/assets/list-page.css"></style>
+
+<style scoped>
+.attention {
+  display: block;
+  color: #92400e;
+}
+</style>

@@ -185,6 +185,8 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
   rejected them. When LHDN's answer stays unclear, the invoice requires reconciliation and only the user can have it sent
   again. In development they go to the fake server
 - A log of each call to LHDN, with its name, status and duration but no details. Rows are deleted after 30 days
+- A watchdog that starts lost background jobs again every five minutes, for a day after issuing. After that, or when LHDN refuses
+  the login or its answer stays unclear, the invoice needs attention, which the list and the invoice page show
 - LHDN's result for each submitted invoice: valid, or invalid with the reasons. The app asks for it by itself for a day, and
   the invoice page has a button that asks at once
 - LHDN's QR code on the PDF of each valid invoice, with LHDN's document ID and the time of validation, and a link to LHDN's

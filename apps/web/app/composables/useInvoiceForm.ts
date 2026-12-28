@@ -39,6 +39,8 @@ export interface InvoiceSubmission {
   // Why it is not sent yet, or why the result is not known.
   problem: 'login_refused' | 'unavailable' | 'not_found' | 'reasons_missing' | 'cancelled' | 'unexpected' | null
   retry_at: string | null
+  // Why the app no longer goes on by itself.
+  attention: 'reconciliation' | 'login_refused' | 'unexpected' | 'timed_out' | null
 }
 
 /** Whether an issued invoice is cancelled, or can still be. */

@@ -31,6 +31,7 @@ test('lists invoices with only what the list shows', function () {
         'id' => $invoice->id,
         'number' => null,
         'status' => 'draft',
+        'needs_attention' => false,
         'customer_name' => $customer->name,
         'issue_date' => null,
         'due_date' => '2027-01-31',
