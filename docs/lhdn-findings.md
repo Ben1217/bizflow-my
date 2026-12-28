@@ -6,7 +6,7 @@ Times are in UTC. No TIN, ID number or link to a document belongs in this file, 
 ## Invoices sent
 
 The first three were sent on 2026-12-27, as invoice version 1.0 in JSON, with one line of RM 10.00 without tax or discount. The seller
-was a person with an individual TIN and a MyKad number, and the buyer was the general public.
+was a person, not a business, and the buyer was the general public.
 
 | Invoice | Classification | City of the buyer | Result |
 |---|---|---|---|
@@ -48,11 +48,12 @@ LHDN shows a `totalDiscount` of 0 for all of them. It does not add up the discou
 So the number of an invalid invoice can be used again. LHDN does not stop a second *valid* invoice with the same number either, and
 only the app does. The fake server does not have `DV302`, because the app never sends such a document.
 
-## SB-3 to SB-5
+## X-3 to X-5
 
-The original steps of SB-1 to SB-5 were not found. These were newly drafted on 2026-12-28, and run on the same day.
+These extra tests were drafted on 2026-12-28, and run on the same day. They were called SB-3 to SB-5 at first, before the original SB
+list was found. Both lists are in [plan/tests.md](plan/tests.md).
 
-### SB-3: general public, with mixed classifications
+### X-3: general public, with mixed classifications
 
 | Document | Lines | Result |
 |---|---|---|
@@ -63,7 +64,7 @@ The original steps of SB-1 to SB-5 were not found. These were newly drafted on 2
 So the app is right to ask for `004` on every line. The text of `CF372` does not mention the general public. Whether LHDN also
 refuses mixed classifications for a **named** buyer was not tested, and the app allows them.
 
-### SB-4: the status while LHDN is validating
+### X-4: the status while LHDN is validating
 
 `SB1-000006`, asked three times within about a second:
 
@@ -79,7 +80,7 @@ The 404 was seen for about one second, for this one invoice only. That does not 
 The document status `Submitted` was not observed. The app waits five seconds before it asks, so it did not meet the 404. If it did,
 it would ask again.
 
-### SB-5: cancelling
+### X-5: cancelling
 
 `SB1-000007` with two pens from the stock:
 
@@ -113,10 +114,10 @@ The reasons of an invalid document do have the documented names, `errorCode`, `e
 
 ## Confirmed
 
-- **A seller can be a person.** The ID type `NRIC` with an individual TIN (`IG…`) is accepted.
+- **A seller can be a person.** LHDN accepts a seller without a business registration.
 - **A buyer without an ID needs classification `004` on the line.** The General TIN `EI00000000010` with the ID `NA` was invalid with
   `022` (`ERR236`), and so was state `17` (`CV317`). The app now refuses to issue such an invoice. Every line needs
-  `004`, see SB-3.
+  `004`, see X-3.
 - **A document that was not accepted can be sent again with the same number.** `SB1-000001` was accepted after two refusals.
 - **An invalid document lists the errors of several steps at once**, here of steps 4 and 5.
 - **The QR code works.** Scanned from the PDF of `SB1-000002`, it opened LHDN's page for the invoice.
@@ -128,7 +129,7 @@ The reasons of an invalid document do have the documented names, `errorCode`, `e
 ## Not tested yet
 
 - Rate limits exactly. LHDN recommends 100 submissions a minute, but refused the tenth of a quick series
-- SB-1, the TIN check, and SB-2, an invoice to a named buyer with several taxes
+- X-1, the TIN check, and X-2, an invoice to a named buyer with several taxes. Both are waiting for LHDN
 - Mixed classifications for a named buyer
 - Cancelling after 72 hours (`OperationPeriodOver`), or with a credit or debit note (`ActiveReferencingDocuments`). That LHDN
   refuses these in the same format as `IncorrectState` is an assumption of the fake server and the tests. The app reads both formats
