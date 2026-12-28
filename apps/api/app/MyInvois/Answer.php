@@ -31,6 +31,16 @@ readonly class Answer
         return new self(AnswerKind::Rejected, errors: $errors);
     }
 
+    /**
+     * Refused by the app itself, because LHDN would not take it.
+     */
+    public static function tooLarge(): self
+    {
+        return self::rejected([[
+            'code' => null, 'message' => 'The app did not send this invoice, because it is larger than the 300 KB that LHDN accepts.',
+        ]]);
+    }
+
     public static function notTaken(int $retryAfter): self
     {
         return new self(AnswerKind::NotTaken, retryAfter: $retryAfter);

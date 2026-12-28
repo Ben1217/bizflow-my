@@ -6,6 +6,7 @@ use App\Enums\CompanyRole;
 use App\Enums\StockReason;
 use App\Jobs\SubmitInvoice;
 use App\Models\Company;
+use App\Models\MyInvoisConnection;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -32,6 +33,15 @@ beforeEach(function () {
     $this->user = User::factory()->create(['email' => DevelopmentActor::EMAIL]);
     $this->user->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
     $this->url = "/api/companies/{$this->company->id}/invoices";
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
+    $this->send = fn (Closure $lock, string $statement, array $requests, bool $inOrder = false): array => SimultaneousRequests::send(
+        $lock,
+        $statement,
+        $requests,
+        $inOrder,
+        // Nothing listens there, so the jobs find no LHDN and the invoices stay queued.
+        ['MYINVOIS_IDENTITY_URL' => 'http://127.0.0.1:1'],
+    );
     $this->customer = customerIn($this->company, CUSTOMER_DETAILS);
     $this->rate = taxRateIn($this->company, ['percentage' => '8.00']);
     $this->product = productIn($this->company, ['track_stock' => true]);
@@ -86,7 +96,7 @@ test('the same request many times at once issues the invoice once, and every ans
     ($this->addStock)('10');
     $id = ($this->draft)();
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         ($this->lockInvoice)($id),
         WAITS_FOR_INVOICE,
         array_fill(0, REQUESTS, ($this->issueRequest)($id, 'key-1')),
@@ -103,7 +113,7 @@ test('one invoice with different keys at once is issued once, and the others are
     ($this->addStock)('10');
     $id = ($this->draft)();
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         ($this->lockInvoice)($id),
         WAITS_FOR_INVOICE,
         array_map(fn (int $turn): array => ($this->issueRequest)($id, "key-{$turn}"), range(1, REQUESTS)),
@@ -120,7 +130,7 @@ test('invoices issued at once get numbers without a gap or a duplicate', functio
     ($this->addSequence)();
     $ids = ($this->drafts)(REQUESTS);
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         $this->lockSequence,
         WAITS_FOR_NUMBER,
         array_map(fn (string $id): array => ($this->issueRequest)($id, "key-{$id}"), $ids),
@@ -134,7 +144,7 @@ test('the first invoices of a company can also be issued at once', function () {
     ($this->addStock)('10');
     $ids = ($this->drafts)(REQUESTS);
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         // There is no row to count the numbers yet, and adding it needs the company.
         fn () => DB::table('companies')->where('id', $this->company->id)->lockForUpdate()->first(),
         WAITS_TO_ADD_SEQUENCE,
@@ -151,7 +161,7 @@ test('the last stock is sold once, and refused invoices use no number', function
     ($this->addSequence)();
     $ids = ($this->drafts)(REQUESTS);
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         $this->lockSequence,
         WAITS_FOR_NUMBER,
         array_map(fn (string $id): array => ($this->issueRequest)($id, "key-{$id}"), $ids),
@@ -173,11 +183,11 @@ test('of issuing and saving at once only one happens, and the invoice is never a
     $issue = ($this->issueRequest)($id, 'key-1');
     $save = ($this->saveRequest)($id, '3');
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         ($this->lockInvoice)($id),
         WAITS_FOR_INVOICE,
         $issuesFirst ? [$issue, $save] : [$save, $issue],
-        inOrder: true,
+        true,
     );
 
     expect(statuses($answers))->toBe([200 => 1, 409 => 1]);
@@ -196,7 +206,7 @@ test('one key for two invoices at once issues one, and says what is wrong with t
     ($this->addSequence)();
     $ids = ($this->drafts)(2);
 
-    $answers = SimultaneousRequests::send(
+    $answers = ($this->send)(
         $this->lockSequence,
         WAITS_FOR_NUMBER,
         array_map(fn (string $id): array => ($this->issueRequest)($id, 'key-1'), $ids),

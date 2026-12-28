@@ -1,14 +1,17 @@
 <?php
 
 use App\Actions\ChangeStock;
+use App\Actions\SubmitToMyInvois;
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Enums\StockReason;
 use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\Company;
+use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\Models\User;
+use App\MyInvois\InvoiceDocument;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -17,6 +20,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 
 // Not RefreshDatabase, which wraps each test in a transaction: here the commits and rollbacks must be real.
@@ -36,6 +41,10 @@ beforeEach(function () {
     $this->user = User::factory()->create(['email' => DevelopmentActor::EMAIL]);
     $this->user->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
     $this->url = "/api/companies/{$this->company->id}/invoices";
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
+    // What the job does is tested in SubmitInvoiceTest.
+    $this->mock(SubmitToMyInvois::class)->allows('handle')->andReturnNull();
+    Http::preventStrayRequests();
 
     $this->customer = customerIn($this->company, CUSTOMER_DETAILS);
     $this->product = productIn($this->company, ['sku' => 'CBL-001', 'track_stock' => true]);
@@ -358,6 +367,103 @@ test('T-4: the same key issues an invoice only once', function () {
     expect(($this->stock)())->toBe('7.0000')->and($this->jobs)->toHaveCount(1);
 });
 
+test('T-5: the same key with another version is refused, and the first invoice stays as it is', function (int $version) {
+    $id = ($this->draft)();
+    $issued = ($this->issue)($id)->assertOk()->json();
+    $row = DB::table('sales_documents')->first();
+
+    ($this->issue)($id, version: $version)->assertUnprocessable()->assertJsonPath('errors', [
+        'idempotency_key' => ['This Idempotency-Key was already used for another version of this invoice.'],
+    ]);
+
+    expect(DB::table('sales_documents')->first())->toEqual($row)
+        ->and(($this->stock)())->toBe('7.0000')->and($this->jobs)->toHaveCount(1);
+    ($this->issue)($id)->assertOk()->assertExactJson($issued);
+})->with(['a newer version' => 2, 'another version' => 9]);
+
+test('T-5: the version is compared with the one that was issued, also after later changes', function () {
+    $id = ($this->draft)();
+    $this->putJson("{$this->url}/{$id}", [...($this->input)(), 'version' => 1])->assertOk();
+    ($this->issue)($id, version: 2)->assertOk();
+    $this->assertDatabaseHas('sales_documents', ['id' => $id, 'issue_version' => 2, 'version' => 3, 'queued_at' => '2026-12-26 18:00:00']);
+
+    ($this->issue)($id, version: 1)->assertUnprocessable()->assertOnlyJsonValidationErrors('idempotency_key');
+    ($this->issue)($id, version: 2)->assertOk()->assertJsonPath('data.number', 'INV-000001');
+});
+
+test('a company that is not connected to MyInvois cannot issue', function () {
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::query()->delete());
+    $id = ($this->draft)(['customer_id' => null]);
+
+    ($this->issue)($id)->assertUnprocessable()->assertJsonPath('errors', [
+        'connection' => ['Connect your company to MyInvois first.'],
+        'customer_id' => ['Choose a customer.'],
+    ]);
+
+    ($this->assertNothingIssued)($id);
+});
+
+test('the connection of another company does not count', function () {
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::query()->delete());
+    currentCompany()->runFor($this->otherCompany, fn () => MyInvoisConnection::factory()->create());
+
+    ($this->issue)(($this->draft)())->assertUnprocessable()->assertOnlyJsonValidationErrors('connection');
+});
+
+test('an issued invoice can be fetched with its key after the connection is gone', function () {
+    $id = ($this->draft)();
+    ($this->issue)($id)->assertOk();
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::query()->delete());
+
+    ($this->issue)($id)->assertOk()->assertJsonPath('data.number', 'INV-000001');
+});
+
+test('the invoice is issued even when the queue cannot be reached', function () {
+    $id = ($this->draft)();
+    Exceptions::fake();
+    Queue::shouldReceive('connection')->andThrow(new RuntimeException('Connection refused'));
+
+    ($this->issue)($id)->assertOk()->assertJsonPath('data.number', 'INV-000001')->assertJsonPath('data.status', 'queued');
+
+    Exceptions::assertReported(RuntimeException::class);
+    $this->assertDatabaseHas('sales_documents', ['id' => $id, 'status' => 'queued']);
+    expect(($this->stock)())->toBe('7.0000');
+});
+
+test('T-23: a document of exactly 300,000 bytes is issued, and one byte more is refused', function () {
+    // An exempt line repeats its reason, so 100 long lines are more than LHDN accepts.
+    $exempt = taxRateIn($this->company, [
+        'tax_type_code' => 'E', 'percentage' => '0', 'is_exempt' => true, 'exemption_reason' => str_repeat('😀', 300),
+    ]);
+    $draftWith = fn (string $terms, int $extra = 0): string => ($this->draft)(['payment_terms' => $terms, 'lines' => array_map(
+        fn (int $index): array => ($this->line)([
+            'tax_rate_id' => $exempt->id, 'quantity' => '0.01',
+            'description' => str_repeat('😀', 250 + ($index < intdiv($extra, 100) ? 25 : 0)),
+        ]),
+        range(0, 99),
+    )]);
+    $sizeOf = fn (string $id): int => strlen(currentCompany()
+        ->runFor($this->company, fn (): string => app(InvoiceDocument::class)->toJson(($this->stored)($id), now())));
+    $probe = $draftWith('a');
+    ($this->issue)($probe, key: 'probe')->assertOk();
+    $missing = 300_000 - $sizeOf($probe);
+    $terms = $missing % 100 + 1;
+    expect($missing)->toBeGreaterThan(0)->toBeLessThan(10_000);
+
+    $tooLarge = $draftWith(str_repeat('a', $terms + 1), $missing);
+    $stock = ($this->stock)();
+    ($this->issue)($tooLarge, key: 'too-large')->assertUnprocessable()->assertJsonPath('errors', [
+        'lines' => ['This invoice is larger than the 300 KB that LHDN accepts. Shorten its texts, or split it into several invoices.'],
+    ]);
+    $this->assertDatabaseHas('sales_documents', ['id' => $tooLarge, 'status' => 'draft', 'number' => null, 'issue_key' => null]);
+    $this->assertDatabaseHas('document_sequences', ['company_id' => $this->company->id, 'next_number' => 2]);
+    expect(($this->stock)())->toBe($stock)->and($this->jobs)->toHaveCount(1);
+
+    $largest = $draftWith(str_repeat('a', $terms), $missing);
+    ($this->issue)($largest, key: 'largest')->assertOk()->assertJsonPath('data.number', 'INV-000002');
+    expect($sizeOf($largest))->toBe(300_000);
+});
+
 test('another key does not issue an invoice again', function () {
     $id = ($this->draft)();
     ($this->issue)($id)->assertOk();
@@ -402,7 +508,7 @@ test('the key and the version are required, and nothing else is accepted', funct
     'unknown field' => [['Idempotency-Key' => 'a'], ['version' => 1, 'number' => 'INV-000099'], 'number'],
 ]);
 
-test('T-5: an issued invoice cannot be changed or deleted', function () {
+test('an issued invoice cannot be changed or deleted', function () {
     $id = ($this->draft)();
     $issued = ($this->issue)($id)->assertOk()->json();
 
@@ -413,7 +519,7 @@ test('T-5: an issued invoice cannot be changed or deleted', function () {
     $this->getJson("{$this->url}/{$id}")->assertOk()->assertExactJson($issued);
 });
 
-test('T-5: later changes of the company, customer and tax rate do not reach an issued invoice', function () {
+test('later changes of the company, customer and tax rate do not reach an issued invoice', function () {
     $id = ($this->draft)();
     $issued = ($this->issue)($id)->assertOk()->json();
     currentCompany()->runFor($this->company, function (): void {
@@ -429,7 +535,7 @@ test('T-5: later changes of the company, customer and tax rate do not reach an i
         ->and($stored->customer_snapshot)->toEqual(CUSTOMER_DETAILS);
 });
 
-test('T-5: the models refuse to change an issued invoice', function (Closure $write) {
+test('the models refuse to change an issued invoice', function (Closure $write) {
     $id = ($this->draft)();
     ($this->issue)($id)->assertOk();
     $rows = fn (): array => [DB::table('sales_documents')->get()->all(), DB::table('sales_document_lines')->get()->all()];

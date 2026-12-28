@@ -332,6 +332,25 @@ test('waits longer after each failure', function () {
     expect(($this->sent)())->toBe([]);
 });
 
+test('T-23: an older invoice that is too large is rejected with the reason, and never sent', function () {
+    ($this->connect)();
+    // Issued before the size was checked.
+    DB::table('sales_document_lines')->update(['description' => str_repeat('电', 300), 'tax_exemption_reason' => str_repeat('电', 300), 'tax_type_code' => 'E']);
+    $line = (array) DB::table('sales_document_lines')->sole();
+    DB::table('sales_document_lines')->insert(array_map(
+        fn (int $position): array => [...$line, 'id' => (string) str()->ulid(), 'position' => $position], range(2, 150),
+    ));
+
+    ($this->work)()->assertNotReleased();
+
+    expect(($this->sent)())->toBe([])
+        ->and(($this->status)())->toBe('rejected')
+        ->and(($this->row)()->sent_at)->toBeNull()
+        ->and(($this->shown)()['errors'])->toBe([[
+            'code' => null, 'message' => 'The app did not send this invoice, because it is larger than the 300 KB that LHDN accepts.',
+        ]]);
+});
+
 test('logs in again when LHDN no longer accepts the token', function () {
     ($this->connect)();
     $this->submitAnswers = [fn () => Http::response('', 401), $this->accept];

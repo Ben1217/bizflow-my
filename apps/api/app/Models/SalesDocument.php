@@ -38,6 +38,9 @@ use LogicException;
  * @property numeric-string $total_payable
  * @property array<string, mixed>|null $company_snapshot
  * @property array<string, mixed>|null $customer_snapshot
+ * @property int|null $issue_version
+ * @property Carbon|null $queued_at when it was issued, or sent again by the user
+ * @property Carbon|null $resumed_at when the watchdog last started a lost job again
  * @property Carbon|null $cancel_requested_at set while LHDN may have cancelled it without our knowing
  * @property Carbon|null $cancelled_at
  * @property numeric-string|null $amount_paid only when it is loaded with withAmountPaid()
@@ -55,7 +58,9 @@ class SalesDocument extends Model
     private const NOTHING_PAID = '0.00';
 
     // What may still change once it is issued.
-    private const CHANGES_AFTER_ISSUE = ['status', 'version', 'updated_at', 'cancel_reason', 'cancel_requested_at', 'cancelled_at'];
+    private const CHANGES_AFTER_ISSUE = [
+        'status', 'version', 'updated_at', 'queued_at', 'resumed_at', 'cancel_reason', 'cancel_requested_at', 'cancelled_at',
+    ];
 
     // From when LHDN found it valid: https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/ (read 2026-12-27)
     private const HOURS_TO_CANCEL = 72;
@@ -287,6 +292,9 @@ class SalesDocument extends Model
             'version' => 'integer',
             'company_snapshot' => 'array',
             'customer_snapshot' => 'encrypted:array',
+            'issue_version' => 'integer',
+            'queued_at' => 'datetime',
+            'resumed_at' => 'datetime',
             'cancel_requested_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];

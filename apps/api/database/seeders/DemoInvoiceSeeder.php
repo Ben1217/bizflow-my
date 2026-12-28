@@ -10,6 +10,7 @@ use App\Enums\PaymentMethod;
 use App\Invoicing\DraftInvoices;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\MyInvoisConnection;
 use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\TaxRate;
@@ -50,6 +51,13 @@ class DemoInvoiceSeeder extends Seeder
         'phone' => '+60300000000',
     ];
 
+    // Also invented. The fake server accepts them, and LHDN would not.
+    private const CONNECTION = [
+        'client_id' => 'demo-fake-client',
+        'client_secret_1' => 'demo-fake-secret-1',
+        'client_secret_2' => 'demo-fake-secret-2',
+    ];
+
     private const MONTHS = [
         'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
     ];
@@ -87,6 +95,8 @@ class DemoInvoiceSeeder extends Seeder
             $company = Company::create(self::COMPANY);
             $owner->companies()->attach($company, ['role' => CompanyRole::Owner]);
             $currentCompany->runFor($company, function () use ($owner): void {
+                // Only a connected company can issue.
+                (new MyInvoisConnection)->forceFill([...self::CONNECTION, 'last_verified_at' => now()])->save();
                 $this->addDrafts($owner);
                 $this->addIssued($owner);
             });

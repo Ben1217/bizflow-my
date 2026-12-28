@@ -1,6 +1,7 @@
 <?php
 
 use App\Auth\DevelopmentActor;
+use App\Jobs\SubmitInvoice;
 use App\Models\Company;
 use App\Models\SalesDocument;
 use App\Models\User;
@@ -9,13 +10,14 @@ use Database\Seeders\DemoInvoiceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Smalot\PdfParser\Parser;
 
 uses(RefreshDatabase::class);
 
 const SEEDED_TABLES = [
     'users', 'companies', 'company_members', 'tax_rates', 'customers', 'products', 'sales_documents', 'sales_document_lines',
-    'payments', 'document_sequences', 'stock_movements', 'stock_levels', 'audit_logs',
+    'payments', 'document_sequences', 'stock_movements', 'stock_levels', 'audit_logs', 'myinvois_connections',
 ];
 
 /**
@@ -37,6 +39,8 @@ function sampleCompany(): Company
 
 beforeEach(function () {
     config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
+    // The samples are queued for the fake server, which the tests do not have.
+    Queue::fake([SubmitInvoice::class]);
     $this->seed(DatabaseSeeder::class);
     $this->url = fn (): string => '/api/companies/'.sampleCompany()->id.'/invoices';
 });

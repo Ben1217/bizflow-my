@@ -178,6 +178,11 @@ class SubmitToMyInvois
     private function send(MyInvoisSubmission $submission, SalesDocument $invoice, string $token): Answer
     {
         $document = $this->invoiceDocument->toJson($invoice, $submission->issued_at);
+        if (InvoiceDocument::isTooLarge($document)) {
+            // Issued before IssueInvoice checked the size.
+            return Answer::tooLarge();
+        }
+
         $sentBefore = $submission->sent_at;
         // Saved before it is sent, so that a worker that dies here leaves a trace.
         $submission->forceFill(['sent_at' => now(), 'document_hash' => hash('sha256', $document)])->save();

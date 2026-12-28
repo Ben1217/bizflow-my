@@ -163,7 +163,8 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - Stock levels, changed only by movements that are kept as a history
 - Draft invoices, with an editor that works by keyboard and totals from the server
 - Autosave, which never overwrites a draft that was changed in another tab
-- Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all
+- Issuing an invoice, which gives it a number, takes its products from the stock and locks it, all together or not at all. The company
+  needs a connection to MyInvois first, and an invoice larger than the 300 KB that LHDN accepts is refused
 - A page for each issued invoice, with the seller and buyer as they were when it was issued, its lines, taxes and totals
 - A PDF of each issued invoice, made from the details saved when it was issued, over as many pages as it needs, and a warning before issuing
   when it cannot print some of the text, such as Tamil, Jawi or emoji
