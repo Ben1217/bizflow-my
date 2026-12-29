@@ -135,6 +135,45 @@ test('gives back no stock that another invoice took', function () {
     expect(($this->stock)())->toBe('8.0000');
 });
 
+test('leaves a change by hand alone that has the number of the invoice in its note', function () {
+    currentCompany()->runFor($this->company, function (): void {
+        foreach ([[StockReason::Receipt, '4'], [StockReason::Damage, '1'], [StockReason::Stocktake, '7']] as [$reason, $quantity]) {
+            app(ChangeStock::class)->handle($this->product, $reason, $quantity, note: $this->invoice->number, user: $this->user);
+        }
+    });
+    expect(($this->stock)())->toBe('7.0000');
+
+    ($this->cancel)()->assertOk();
+
+    // Only the 4.5 that the invoice took come back.
+    expect(($this->stock)())->toBe('11.5000');
+});
+
+test('gives back what the invoice still holds, also of a product that is no longer on its lines', function () {
+    $removed = productIn($this->company, ['sku' => 'OLD-001', 'track_stock' => true]);
+    $returned = productIn($this->company, ['sku' => 'OLD-002', 'track_stock' => true]);
+    currentCompany()->runFor($this->company, function () use ($removed, $returned): void {
+        $change = fn ($product, StockReason $reason, string $quantity) => app(ChangeStock::class)
+            ->handle($product, $reason, $quantity, note: $this->invoice->number, user: null);
+        // The invoice was corrected from 4.5 to 2, and had two other products before.
+        $change($this->product, StockReason::SaleCancelled, '4.5');
+        $change($this->product, StockReason::Sale, '2');
+        foreach ([$removed, $returned] as $product) {
+            app(ChangeStock::class)->handle($product, StockReason::OpeningBalance, '10', note: null, user: null);
+            $change($product, StockReason::Sale, '3');
+        }
+        $change($returned, StockReason::SaleCancelled, '3');
+    });
+    $before = DB::table('stock_movements')->count();
+
+    ($this->cancel)()->assertOk();
+
+    expect(($this->stock)())->toBe('10.0000')
+        ->and(DB::table('stock_levels')->whereIn('product_id', [$removed->id, $returned->id])->pluck('quantity')->all())->toBe(['10.0000', '10.0000'])
+        // Nothing is written for the product that came back already.
+        ->and(DB::table('stock_movements')->count())->toBe($before + 2);
+});
+
 test('an invalid or rejected invoice is cancelled only in the app', function (string $status) {
     ($this->setStatus)($status);
 
