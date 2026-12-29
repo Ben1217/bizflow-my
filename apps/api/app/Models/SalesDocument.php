@@ -187,6 +187,16 @@ class SalesDocument extends Model
         return $this->validSubmission()?->validated_at?->copy()->addHours(self::HOURS_TO_CANCEL);
     }
 
+    /**
+     * What LHDN accepted, or null when it has nothing or the invoice is cancelled.
+     */
+    public function acceptedSubmission(): ?MyInvoisSubmission
+    {
+        return $this->status === DocumentStatus::Cancelled
+            ? null
+            : $this->submissions->firstWhere('status', SubmissionStatus::Accepted);
+    }
+
     public function isTooLateToCancel(): bool
     {
         return $this->cancellableUntil()?->isBefore(now()) ?? false;

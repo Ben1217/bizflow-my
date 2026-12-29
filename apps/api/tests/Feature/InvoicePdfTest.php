@@ -3,13 +3,19 @@
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Invoicing\InvoicePdf;
+use App\Jobs\FetchValidationResult;
+use App\Jobs\SubmitInvoice;
 use App\Models\Company;
+use App\Models\MyInvoisConnection;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Smalot\PdfParser\Page;
@@ -257,7 +263,7 @@ test('the largest amounts and a full page of notes are printed completely', func
         ->toContain('Note1.')->toContain('Note180.');
 });
 
-test('text of the user is printed and never read as HTML', function () {
+test('T-29: text of the user is printed and never read as HTML', function () {
     $evil = '<script type="text/php">echo 1;</script><b>bold</b> <img src="http://example.test/x.png"> &amp; {{ 7*7 }}';
     $id = ($this->issued)(['notes' => $evil, 'payment_terms' => $evil, 'lines' => [($this->line)(['description' => $evil])]]);
 
@@ -302,12 +308,45 @@ test('the same invoice gets the QR code when LHDN finds it valid', function () {
     foreach (['queued', 'needs_reconciliation', 'submitted', 'invalid', 'rejected'] as $status) {
         $setStatus($status);
         $response = ($this->download)($invoice->id);
-        expect(pdfPages($response)[0])->not->toContain('LHDN')->and(qrCodesIn($response))->toBe([]);
+        expect(pdfPages($response)[0])->not->toContain('LHDNdocumentID')->and(qrCodesIn($response))->toBe([]);
     }
 
     $setStatus('valid');
     expect(qrCodesIn(($this->download)($invoice->id)))->toHaveCount(1);
 });
+
+test('T-18: an invoice sent on 31 December in UTC shows that and 1 January in Malaysian time', function () {
+    $this->travelTo('2026-12-31 16:30:00');
+    $id = ($this->issued)();
+    expect(implode('', pdfPages(($this->download)($id))))->not->toContain('SenttoLHDN');
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
+    Queue::fake([FetchValidationResult::class]);
+    Http::preventStrayRequests();
+    Http::fake([
+        '*/connect/token' => Http::response(['access_token' => 'the-token', 'expires_in' => 3600]),
+        '*/documentsubmissions/' => Http::response([
+            'submissionUid' => 'SUBMISSION1', 'rejectedDocuments' => [],
+            'acceptedDocuments' => [['uuid' => 'DOCUMENT1', 'invoiceCodeNumber' => 'INV-000001']],
+        ], 202),
+    ]);
+
+    app()->call([new SubmitInvoice($this->company->id, $id), 'handle']);
+
+    [$request] = Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/documentsubmissions/'))->sole();
+    $document = json_decode((string) base64_decode($request->data()['documents'][0]['document']), true)['Invoice'][0];
+    expect($document)->toMatchArray(['IssueDate' => [['_' => '2026-12-31']], 'IssueTime' => [['_' => '16:30:00Z']]])
+        ->and(pdfPages(($this->download)($id))[0])
+        ->toContain('Issuedate1Jan2027')
+        ->toContain('SenttoLHDN31Dec2026,4:30pmUTC(1Jan2027,12:30amMalaysiantime)');
+});
+
+test('the PDF shows the time in the document that LHDN has, and not of a later attempt', function (string $status) {
+    $invoice = validIn($this->company, ['issued_at' => '2026-12-26 17:00:00', 'sent_at' => '2026-12-26 18:00:00']);
+    currentCompany()->runFor($this->company, fn () => $invoice->forceFill(['status' => $status])->save());
+
+    expect(pdfPages(($this->download)($invoice->id))[0])
+        ->toContain('SenttoLHDN26Dec2026,5:00pmUTC(27Dec2026,1:00amMalaysiantime)');
+})->with(['submitted', 'valid', 'invalid']);
 
 test('a cancelled invoice says so, with the time in Malaysian time, and has no QR code', function () {
     $invoice = validIn($this->company);

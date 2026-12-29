@@ -70,6 +70,10 @@
                 @if ($invoice->cancelled_at)
                     <tr><th>Cancelled on</th><td>{{ $invoice->cancelled_at->timezone(SalesDocument::TIME_ZONE)->format('j M Y, g:i a') }}</td></tr>
                 @endif
+                @if ($acceptedSubmission)
+                    {{-- The time in the document that LHDN has, which is in UTC. --}}
+                    <tr><th>Sent to LHDN</th><td>{{ $acceptedSubmission->issued_at->utc()->format('j M Y, g:i a') }} UTC ({{ $acceptedSubmission->issued_at->copy()->timezone(SalesDocument::TIME_ZONE)->format('j M Y, g:i a') }} Malaysian time)</td></tr>
+                @endif
                 @if ($validSubmission)
                     <tr><th>LHDN document ID</th><td>{{ $validSubmission->document_uuid }}</td></tr>
                     @if ($validSubmission->validated_at)
