@@ -408,8 +408,21 @@ test('a crash after LHDN cancelled it leaves a trace, and the next check finishe
 
     $crash = false;
     $this->details = fn () => Http::response(CANCELLED_AT_LHDN);
-    ($this->check)()->assertOk()->assertJsonPath('data.status', 'cancelled');
-    expect(($this->stock)())->toBe('10.0000');
+    $timeline = ($this->check)()->assertOk()->assertJsonPath('data.status', 'cancelled')->json('data.timeline');
+    expect(($this->stock)())->toBe('10.0000')
+        // The app finished it, and the user asked for it.
+        ->and(array_column($timeline, 'type'))->toBe(['issued', 'cancelled'])
+        ->and($timeline[1]['by'])->toBe($this->user->name);
+});
+
+test('a cancellation on the website of LHDN does not get the name of who asked in vain before', function () {
+    $this->answer = ($this->refusal)('ActiveReferencingDocuments');
+    ($this->cancel)()->assertConflict();
+    $this->details = fn () => Http::response(CANCELLED_AT_LHDN);
+
+    $timeline = ($this->check)()->assertOk()->assertJsonPath('data.status', 'cancelled')->json('data.timeline');
+
+    expect(array_column($timeline, 'type'))->toBe(['issued', 'cancelled'])->and($timeline[1]['by'])->toBeNull();
 });
 
 test('an invoice that was cancelled on the website of LHDN is cancelled here too, with its payments', function () {

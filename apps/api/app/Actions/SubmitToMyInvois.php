@@ -193,7 +193,10 @@ class SubmitToMyInvois
 
         $sentBefore = $submission->sent_at;
         // Saved before it is sent, so that a worker that dies here leaves a trace.
-        $submission->forceFill(['sent_at' => now(), 'document_hash' => hash('sha256', $document)])->save();
+        DB::transaction(function () use ($submission, $invoice, $document): void {
+            $submission->forceFill(['sent_at' => now(), 'document_hash' => hash('sha256', $document)])->save();
+            AuditLog::ofInvoice('sent', $invoice, user: null);
+        });
 
         $answer = $this->documentService->submit($token, $document, (string) $invoice->number);
         if (in_array($answer->kind, [AnswerKind::NotTaken, AnswerKind::TokenRefused], true)) {

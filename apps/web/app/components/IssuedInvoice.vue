@@ -93,6 +93,11 @@ onMounted(() => {
       @updated="changed => emit('updated', changed)"
     />
 
+    <InvoiceTimeline
+      v-if="invoice.timeline"
+      :events="invoice.timeline"
+    />
+
     <div class="parties">
       <InvoiceParty
         v-if="invoice.seller"

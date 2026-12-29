@@ -83,6 +83,20 @@ export interface InvoicePayment {
   voided_at: string | null
 }
 
+/** What happened to an issued invoice. */
+export interface InvoiceEvent {
+  type: 'issued' | 'sent' | 'send_requested' | 'submitted' | 'valid' | 'invalid' | 'rejected' | 'needs_reconciliation'
+    | 'cancel_requested' | 'cancelled' | 'payment_recorded' | 'payment_voided'
+  at: string
+  // The name of the person, or empty when the app did it.
+  by: string | null
+  // Only for payments.
+  amount?: string
+  // Only for "sent", where attempts that follow each other are one event.
+  attempts?: number
+  last_at?: string
+}
+
 type InvoiceLineDetails = InvoiceLineFields & LineAmounts & {
   product_sku: string | null
   tax_name: string | null
@@ -108,6 +122,7 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   payments?: InvoicePayment[]
   lhdn?: InvoiceSubmission
   cancellation?: InvoiceCancellation
+  timeline?: InvoiceEvent[]
   lines: InvoiceLineDetails[]
 }
 
