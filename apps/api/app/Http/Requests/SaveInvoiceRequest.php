@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests;
 
-use App\Invoicing\DraftInvoices;
+use App\Invoicing\InvoiceContent;
 use App\Invoicing\UnitCodes;
 use App\Models\Customer;
 use App\Models\Product;
@@ -18,7 +18,7 @@ use Illuminate\Validation\Rule;
  * Used to create and to replace a draft, so every field must be sent, even when it is empty. What a draft may lack is
  * only required when it is issued. Lengths match the sales_documents and sales_document_lines tables.
  *
- * @phpstan-import-type InvoiceInput from DraftInvoices
+ * @phpstan-import-type InvoiceInput from InvoiceContent
  */
 #[FailOnUnknownFields]
 class SaveInvoiceRequest extends FormRequest

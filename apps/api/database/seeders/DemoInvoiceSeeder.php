@@ -8,6 +8,7 @@ use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Enums\PaymentMethod;
 use App\Invoicing\DraftInvoices;
+use App\Invoicing\InvoiceContent;
 use App\Models\Company;
 use App\Models\Customer;
 use App\Models\MyInvoisConnection;
@@ -27,7 +28,7 @@ use LogicException;
  * It never changes another company, so it is safe beside real work. DatabaseSeeder does not call it. Run it by name:
  * php artisan db:seed --class=DemoInvoiceSeeder
  *
- * @phpstan-import-type LineInput from DraftInvoices
+ * @phpstan-import-type LineInput from InvoiceContent
  */
 class DemoInvoiceSeeder extends Seeder
 {
