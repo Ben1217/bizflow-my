@@ -2,7 +2,7 @@
 import type { Invoice, InvoiceSubmission } from '~/composables/useInvoiceForm'
 
 const { invoice, submission } = defineProps<{ invoice: Invoice, submission: InvoiceSubmission }>()
-const emit = defineEmits<{ updated: [invoice: Invoice] }>()
+const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
 
 const paths = useCompanyPaths()
 const invoiceUrl = `${paths.api}/invoices/${encodeURIComponent(invoice.id)}`
@@ -10,6 +10,8 @@ const { requestError, isPending, request } = useRecordRequests('invoice')
 const heading = useTemplateRef('heading')
 const message = ref('')
 const isChecking = ref(false)
+// While this section shows an answer that the user asked for, and says so itself.
+let isShowing = false
 
 const attentionText = computed(() => {
   switch (submission.attention) {
@@ -72,19 +74,35 @@ const resultText = computed(() => {
 const isWithLhdn = computed(() => ['submitted', 'valid', 'invalid', 'cancelled'].includes(invoice.status))
 
 async function show(changed: Invoice, text: string) {
+  isShowing = true
   emit('updated', changed)
   message.value = text
   // The button that was used may be gone, and the browser would lose the focus with it.
   await nextTick()
+  isShowing = false
   heading.value?.focus()
 }
+
+// The page refreshes itself while the invoice waits, so the user learns about a new status here.
+watch(() => invoice.status, async (status, previous) => {
+  if (isShowing || !['queued', 'submitted'].includes(previous)) {
+    return
+  }
+  message.value = `The status is now ${invoiceStatusLabel(status)}.`
+  const focused = document.activeElement
+  await nextTick()
+  if (focused && !focused.isConnected) {
+    heading.value?.focus()
+  }
+})
 
 async function send() {
   message.value = ''
   const response = await request<{ data: Invoice }>(`${invoiceUrl}/send`, 'POST', undefined, { action: 'sent' })
   if (response?.body) {
     const { data } = response.body
-    await show(data, data.status === 'queued' ? 'The invoice is being sent. Check the status in a moment.' : '')
+    emit('sent')
+    await show(data, data.status === 'queued' ? 'The invoice is being sent. This page shows the result by itself.' : '')
   }
 }
 

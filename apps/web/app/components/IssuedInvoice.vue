@@ -6,7 +6,7 @@ const { invoice, takesFocus } = defineProps<{
   // When it replaces the editor, whose focused button is gone.
   takesFocus: boolean
 }>()
-const emit = defineEmits<{ updated: [invoice: Invoice] }>()
+const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
 
 const pdfUrl = `${useCompanyPaths().api}/invoices/${encodeURIComponent(invoice.id)}/pdf`
 
@@ -84,6 +84,7 @@ onMounted(() => {
       :invoice="invoice"
       :submission="invoice.lhdn"
       @updated="changed => emit('updated', changed)"
+      @sent="emit('sent')"
     />
 
     <InvoiceCancellation
