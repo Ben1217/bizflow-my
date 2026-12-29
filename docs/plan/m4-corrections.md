@@ -112,15 +112,15 @@ Goal: the user sees what happened without pressing a button.
 
 Goal: fix LHDN's complaint and send the same invoice again.
 
-- [ ] Allow correcting only an invoice that is invalid or rejected. A valid one is never edited.
-- [ ] Show LHDN's reasons beside the form.
-- [ ] Keep the same number. The sandbox accepted this in SB-8.
-- [ ] Let the user take the customer's and company's current details, because the mistake is often there.
-- [ ] In one transaction, return the stock for all old lines, take it for the new lines, calculate the totals again and save an audit
+- [x] Allow correcting only an invoice that is invalid or rejected. A valid one is never edited.
+- [x] Show LHDN's reasons beside the form.
+- [x] Keep the same number. The sandbox accepted this in SB-8.
+- [x] Let the user take the customer's and company's current details, because the mistake is often there.
+- [x] In one transaction, return the stock for all old lines, take it for the new lines, calculate the totals again and save an audit
   row.
-- [ ] Keep the old attempt and its errors, so the history stays complete.
-- [ ] Refuse a correction that makes the total lower than the payments already recorded.
-- [ ] Complete T-11: a refused invoice can be corrected.
+- [x] Keep the old attempt and its errors, so the history stays complete.
+- [x] Refuse a correction that makes the total lower than the payments already recorded.
+- [x] Complete T-11: a refused invoice can be corrected.
 
 **Done when:** an invoice refused by the fake server is corrected, becomes valid with the same number, and the stock is right.
 
