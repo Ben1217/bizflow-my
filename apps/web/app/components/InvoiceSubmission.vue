@@ -182,7 +182,7 @@ async function check() {
         This invoice is cancelled, so it does not count as an e-Invoice.
       </p>
       <template v-else-if="invoice.status === 'invalid'">
-        <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again:</p>
+        <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again as it is:</p>
         <InvoiceSubmissionErrors :errors="submission.errors" />
       </template>
       <template v-else>

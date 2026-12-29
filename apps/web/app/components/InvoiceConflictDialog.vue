@@ -2,7 +2,8 @@
 import type { Invoice } from '~/composables/useInvoiceForm'
 
 // Show it with v-if, so that it opens at once.
-const { url, message } = defineProps<{
+const { url, message, title = 'This draft changed somewhere else' } = defineProps<{
+  title?: string
   // Where the newer version is.
   url: string
   // Why the server refused the save.
@@ -65,7 +66,7 @@ onMounted(() => dialog.value?.showModal())
     @close="onClose"
   >
     <h2 id="conflict-title">
-      This draft changed somewhere else
+      {{ title }}
     </h2>
     <div id="conflict-message">
       <p>{{ message }}</p>

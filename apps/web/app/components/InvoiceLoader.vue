@@ -18,7 +18,33 @@ const justIssued = shallowRef<Invoice>()
 // After a payment or another change, and while the page refreshes itself.
 const updated = shallowRef<Invoice>()
 const issued = computed(() => updated.value ?? justIssued.value ?? (data.value?.data.status === 'draft' ? undefined : data.value?.data))
-const { startFast } = useInvoiceRefresh(issued, invoice => updated.value = invoice)
+
+const isCorrecting = ref(false)
+// The form that had the focus is gone.
+const wasCorrecting = ref(false)
+const notice = ref('')
+
+function show(invoice: Invoice, text = '') {
+  updated.value = invoice
+  notice.value = text
+}
+
+function startCorrection() {
+  isCorrecting.value = true
+  notice.value = ''
+}
+
+function endCorrection() {
+  isCorrecting.value = false
+  wasCorrecting.value = true
+}
+
+function endCorrectionWith(invoice: Invoice, text = '') {
+  show(invoice, text)
+  endCorrection()
+}
+
+const { startFast } = useInvoiceRefresh(issued, show)
 watch(issued, invoice => invoice && emit('issued', invoice.number), { immediate: true })
 
 function retry() {
@@ -33,11 +59,13 @@ function retry() {
 
 <template>
   <IssuedInvoice
-    v-if="issued"
+    v-if="issued && !isCorrecting"
     :invoice="issued"
-    :takes-focus="justIssued !== undefined"
-    @updated="invoice => updated = invoice"
+    :takes-focus="justIssued !== undefined || wasCorrecting"
+    :notice="notice"
+    @updated="show"
     @sent="startFast"
+    @correct="startCorrection"
   />
   <p v-else-if="error?.status === HTTP_NOT_FOUND">
     Invoice not found.
@@ -54,11 +82,19 @@ function retry() {
     </button>
   </div>
   <p
-    v-else-if="!taxRates || (id && !data)"
+    v-else-if="!taxRates || (id && !data && !issued)"
     aria-live="polite"
   >
     Loading…
   </p>
+  <InvoiceCorrection
+    v-else-if="issued"
+    :invoice="issued"
+    :tax-rates="taxRates"
+    @corrected="invoice => endCorrectionWith(invoice, 'The invoice is corrected and is being sent to LHDN.')"
+    @loaded="endCorrectionWith"
+    @close="endCorrection"
+  />
   <InvoiceEditor
     v-else
     :initial="data?.data ?? null"

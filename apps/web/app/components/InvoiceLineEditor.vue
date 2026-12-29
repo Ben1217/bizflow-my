@@ -25,7 +25,10 @@ const line = defineModel<EditedLine>({ required: true })
 const emit = defineEmits<{ picked: [], remove: [] }>()
 
 const productsUrl = `${useCompanyPaths().api}/products`
-const taxRateOptions = computed(() => taxRates.map(({ id: value, name: label }) => ({ value, label })))
+const taxRateOptions = computed(() => [
+  ...(line.value.saved?.tax_name ? [{ value: SAVED_TAX, label: `${line.value.saved.tax_name} (saved on this invoice)` }] : []),
+  ...taxRates.map(({ id: value, name: label }) => ({ value, label })),
+])
 const idOf = (field: string) => lineFieldId(line.value.key, field)
 
 function fillFrom(product: PickedProduct) {
@@ -34,14 +37,15 @@ function fillFrom(product: PickedProduct) {
     classification_code: product.classification_code,
     unit_code: product.unit_code,
     unit_price: formatPrice(product.unit_price),
-    tax_rate_id: product.default_tax_rate_id,
+    // A corrected line keeps its saved tax until the user picks a rate.
+    tax_rate_id: line.value.fields.tax_rate_id === SAVED_TAX ? SAVED_TAX : product.default_tax_rate_id,
   })
   emit('picked')
 }
 </script>
 
 <template>
-  <!-- data-field tells InvoiceEditor which field a key was pressed in. -->
+  <!-- data-field tells InvoiceFields which field a key was pressed in. -->
   <div
     role="group"
     class="line"

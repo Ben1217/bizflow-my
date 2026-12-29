@@ -101,6 +101,13 @@ test('shows what changes before and after', function () {
     ]])->assertJsonCount(6, 'data.changes')->assertJsonCount(3, 'data.lines');
 });
 
+test('names a product by its code, and not by its ID', function () {
+    $other = productIn($this->company, ['sku' => 'PPR-A4']);
+
+    ($this->preview)(correctionOf($this->invoice, firstLine: ['product_id' => $other->id]))->assertOk()
+        ->assertJsonPath('data.lines.0.changes', [['field' => 'product_sku', 'before' => 'CBL-001', 'after' => 'PPR-A4']]);
+});
+
 test('says when the lines change places', function () {
     $input = correctionOf($this->invoice);
 

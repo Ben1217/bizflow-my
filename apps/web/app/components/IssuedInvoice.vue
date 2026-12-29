@@ -5,8 +5,10 @@ const { invoice, takesFocus } = defineProps<{
   invoice: Invoice
   // When it replaces the editor, whose focused button is gone.
   takesFocus: boolean
+  // What the user just did.
+  notice?: string
 }>()
-const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
+const emit = defineEmits<{ updated: [invoice: Invoice], sent: [], correct: [] }>()
 
 const pdfUrl = `${useCompanyPaths().api}/invoices/${encodeURIComponent(invoice.id)}/pdf`
 
@@ -19,6 +21,8 @@ const details = computed(() => [
   { label: 'Due date', value: invoice.due_date && formatDate(invoice.due_date) },
   { label: 'Payment terms', value: invoice.payment_terms },
 ])
+
+const canBeCorrected = computed(() => isCorrectable(invoice.status))
 
 // With these, LHDN already said that the invoice will not become valid.
 const FINAL_PROBLEMS = ['cancelled', 'reasons_missing']
@@ -35,6 +39,8 @@ const qrCodeHint = computed(() => {
 onMounted(() => {
   if (takesFocus) {
     container.value?.focus()
+    // The focus alone does not scroll, because a part of this is already in view.
+    container.value?.scrollIntoView({ block: 'start' })
   }
 })
 </script>
@@ -44,7 +50,18 @@ onMounted(() => {
     ref="container"
     tabindex="-1"
   >
-    <p>This invoice is issued, so it can no longer be changed.</p>
+    <p
+      v-if="notice"
+      role="status"
+    >
+      {{ notice }}
+    </p>
+    <p v-if="canBeCorrected">
+      LHDN refused this invoice, so you can correct it. It keeps its number.
+    </p>
+    <p v-else>
+      This invoice is issued, so it can no longer be changed.
+    </p>
     <p
       v-if="requestError"
       role="alert"
@@ -53,6 +70,13 @@ onMounted(() => {
       {{ requestError }}
     </p>
     <div class="actions">
+      <button
+        v-if="canBeCorrected"
+        type="button"
+        @click="emit('correct')"
+      >
+        Correct invoice
+      </button>
       <!-- Not a NuxtLink, because the server answers with a file and not with a page. -->
       <a
         :href="pdfUrl"
@@ -319,6 +343,11 @@ td.amount {
 
 .taxes {
   max-width: 36rem;
+}
+
+/* Three buttons do not fit beside each other on a phone. */
+.actions {
+  flex-wrap: wrap;
 }
 
 /* Keeps the line breaks that the user typed. */

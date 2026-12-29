@@ -25,7 +25,7 @@ class CorrectionPreview
     private const TOTALS = ['total_excluding_tax', 'total_tax', 'total_including_tax', 'rounding', 'total_payable'];
 
     private const LINE_FIELDS = [
-        'product_id', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount', 'tax_name',
+        'product_sku', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount', 'tax_name',
         'tax_type_code', 'tax_percentage', 'tax_exemption_reason', 'total',
     ];
 
@@ -136,7 +136,7 @@ class CorrectionPreview
             $position = $correction->savedLines[$index];
             $savedLine = $saved->get($position);
             $fields = $savedLine === null ? [] : array_values(array_filter(array_map(
-                fn (string $field): ?array => $this->change($field, $savedLine->getAttribute($field), $line->getAttribute($field)), self::LINE_FIELDS,
+                fn (string $field): ?array => $this->change($field, $this->valueOf($savedLine, $field), $this->valueOf($line, $field)), self::LINE_FIELDS,
             )));
             if ($savedLine === null || $fields !== []) {
                 $changes[] = $this->lineChange($savedLine === null ? 'added' : 'changed', $index + 1, $position, $line, $fields);
@@ -147,6 +147,14 @@ class CorrectionPreview
         }
 
         return $changes;
+    }
+
+    /**
+     * The user knows a product by its code, and not by its ID.
+     */
+    private function valueOf(SalesDocumentLine $line, string $field): mixed
+    {
+        return $field === 'product_sku' ? $line->product?->sku : $line->getAttribute($field);
     }
 
     /**
