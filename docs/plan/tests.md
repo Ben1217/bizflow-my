@@ -41,6 +41,9 @@ The original test list for InvoiceDesk. When a test in the code has the same num
 | T-33 | Auth | The application refuses to start when `APP_ENV` is production and the development login is on | Feature |
 | T-34 | Auth | With real login on, every route except login, register, password reset, invitation accept and health answers 401 without a session (M6) | Feature |
 
+T-29 has a web test and a PDF test, and was checked by hand in a browser on 29 December 2026. A full E2E test is still open,
+because the project has no browser tests yet.
+
 T-11, T-14, T-16 and T-32 are worded to match the statuses in the code (`rejected`, `needs_reconciliation`).
 
 ## M: money tests

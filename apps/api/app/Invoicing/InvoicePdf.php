@@ -16,8 +16,8 @@ use RuntimeException;
 
 /**
  * Prints an issued invoice. It only reads the invoice, its lines and its snapshots, and never the company, customer or
- * products as they are now. So the same invoice always gives the same pages, except that it gets the QR code once LHDN
- * finds it valid, and loses it and says so when it is cancelled.
+ * products as they are now. So the same invoice always gives the same pages, except that it gets the time it was sent once
+ * LHDN accepts it and the QR code once LHDN finds it valid, and loses both and says so when it is cancelled.
  */
 class InvoicePdf
 {
@@ -58,6 +58,7 @@ class InvoicePdf
             'invoice' => $invoice,
             'seller' => $this->party($invoice->company_snapshot),
             'buyer' => $this->party($invoice->customer_snapshot),
+            'acceptedSubmission' => $invoice->acceptedSubmission(),
             'validSubmission' => $invoice->validSubmission(),
             'qrCode' => $link === null ? null : QrCode::image($link),
         ])->render(), 'UTF-8');

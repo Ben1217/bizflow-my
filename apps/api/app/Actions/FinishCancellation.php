@@ -36,6 +36,8 @@ class FinishCancellation
                 return;
             }
 
+            // Otherwise somebody did it on LHDN's website.
+            $wasRequested = $user !== null || $invoice->cancel_requested_at !== null;
             $invoice->forceFill([
                 'status' => DocumentStatus::Cancelled,
                 'cancel_reason' => $reason,
@@ -45,7 +47,7 @@ class FinishCancellation
             // Nothing asks LHDN about it any more.
             $invoice->submissions()->update(['problem' => null, 'retry_at' => null]);
             $this->returnStock($invoice, $user);
-            AuditLog::ofInvoice(DocumentStatus::Cancelled->value, $invoice, $user);
+            AuditLog::ofInvoice(DocumentStatus::Cancelled->value, $invoice, $user, ['was_requested' => $wasRequested]);
         }, self::ATTEMPTS);
     }
 

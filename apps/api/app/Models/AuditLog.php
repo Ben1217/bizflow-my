@@ -5,10 +5,13 @@ namespace App\Models;
 use App\Tenancy\BelongsToCompany;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
 /**
- * One action of a user. The details must not contain personal data.
+ * One action of a user, or of the app itself. The details must not contain personal data.
+ *
+ * @property array<string, mixed>|null $details
  */
 class AuditLog extends Model
 {
@@ -39,15 +42,16 @@ class AuditLog extends Model
 
     /**
      * @param  User|null  $user  none when the app did it by itself
+     * @param  array<string, mixed>  $details
      */
-    public static function ofInvoice(string $action, SalesDocument $invoice, ?User $user): void
+    public static function ofInvoice(string $action, SalesDocument $invoice, ?User $user, array $details = []): void
     {
         (new self)->forceFill([
             'user_id' => $user?->id,
             'action' => $action,
             'subject_type' => 'invoice',
             'subject_id' => $invoice->id,
-            'details' => ['number' => $invoice->number],
+            'details' => ['number' => $invoice->number, ...$details],
         ])->save();
     }
 
@@ -59,6 +63,14 @@ class AuditLog extends Model
             'subject_type' => 'myinvois_connection',
             'subject_id' => $connection->id,
         ])->save();
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     /**

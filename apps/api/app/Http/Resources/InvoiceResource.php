@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\DocumentStatus;
 use App\Enums\IdType;
 use App\Enums\PaymentStatus;
+use App\Invoicing\InvoiceTimeline;
 use App\Invoicing\TaxSubtotal;
 use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
@@ -55,7 +56,12 @@ class InvoiceResource extends JsonResource
             'rounding' => $this->rounding,
             'total_payable' => $this->total_payable,
             // Only an issued invoice can be paid, sent to LHDN and cancelled.
-            ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [...$this->paymentDetails(), 'lhdn' => $this->submission(), 'cancellation' => $this->cancellation()]),
+            ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [
+                ...$this->paymentDetails(),
+                'lhdn' => $this->submission(),
+                'cancellation' => $this->cancellation(),
+                'timeline' => InvoiceTimeline::of($this->resource),
+            ]),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

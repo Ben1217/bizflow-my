@@ -90,6 +90,39 @@ test('sends an issued invoice, and keeps the IDs that LHDN gives it', function (
     $this->assertDatabaseHas('audit_logs', ['action' => 'submitted', 'subject_type' => 'invoice', 'subject_id' => $this->invoice->id, 'user_id' => null]);
 });
 
+test('each attempt to send is logged, and nothing else', function () {
+    ($this->connect)();
+    $logins = [503];
+    $this->login = function () use (&$logins) {
+        return Http::response(['access_token' => 'the-token', 'expires_in' => 3600], array_shift($logins) ?? 200);
+    };
+    $attempts = fn (): int => DB::table('audit_logs')->where('action', 'sent')->where('subject_id', $this->invoice->id)->whereNull('user_id')->count();
+    $this->submitAnswers = [fn () => Http::response('', 429), fn () => Http::response('', 401), fn () => Http::failedConnection()];
+    $this->searchAnswers = [fn () => Http::response('', 500)];
+
+    // A failed login, a 429, a refused token, a lost answer and a search.
+    foreach ([0, 1, 2, 3, 3] as $index => $count) {
+        ($this->work)($index + 1);
+        $this->travel(1)->hours();
+        expect($attempts())->toBe($count);
+    }
+    expect(($this->sent)())->toHaveCount(3);
+});
+
+test('an attempt is logged before LHDN gets it, so that a crash leaves a trace', function () {
+    ($this->connect)();
+    $logged = null;
+    $this->submitAnswers = [function () use (&$logged) {
+        $logged = DB::table('audit_logs')->where('action', 'sent')->count();
+
+        return Http::response(ACCEPTED, 202);
+    }];
+
+    ($this->work)();
+
+    expect($logged)->toBe(1);
+});
+
 test('issuing an invoice of a connected company sends it at once', function () {
     ($this->connect)();
     $this->submitAnswers = [fn () => Http::response([...ACCEPTED, 'acceptedDocuments' => [['uuid' => 'DOCUMENT2', 'invoiceCodeNumber' => 'INV-000002']]], 202)];
