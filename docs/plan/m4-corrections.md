@@ -99,6 +99,8 @@ Goal: the user sees what happened without pressing a button.
 - [ ] Send each notification once, even if the job runs twice.
 - [ ] Show the time sent to LHDN on the PDF in UTC, with Malaysian time beside it. SB-16 needs both.
 - [ ] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
+- [ ] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
+- [ ] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
 - [ ] Complete T-16 (the notification), T-18 (31 December) and T-29 (the web page).
 
 **Done when:** you issue an invoice and watch it become Valid without touching the page.
