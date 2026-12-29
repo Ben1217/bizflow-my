@@ -126,20 +126,7 @@ class IssueInvoice
         ])->save();
         $this->issueChecks->refuseIfTooLarge($invoice);
         $this->addAuditLog($invoice, $user);
-
-        // The worker could otherwise look for the invoice before it is there, or get one that was rolled back.
-        DB::afterCommit(fn () => $this->send($invoice));
-    }
-
-    /**
-     * The invoice is issued by now, so trouble with the queue is no reason to say that it failed. The watchdog sends it
-     * later.
-     */
-    private function send(SalesDocument $invoice): void
-    {
-        rescue(function () use ($invoice): void {
-            SubmitInvoice::dispatch($invoice->company_id, $invoice->id);
-        });
+        SubmitInvoice::dispatchAfterCommitOf($invoice);
     }
 
     private function takeNumber(SalesDocument $invoice): string

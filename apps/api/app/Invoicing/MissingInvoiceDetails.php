@@ -18,7 +18,7 @@ use Illuminate\Database\Eloquent\Model;
  * Lists everything that a draft still needs before it can be issued. These are the fields that LHDN requires:
  * https://sdk.myinvois.hasil.gov.my/documents/invoice-v1-1/ (read 2026-12-26)
  *
- * It also refuses details that LHDN is known to reject, because an issued invoice can no longer be corrected:
+ * It also refuses details that LHDN is known to reject, because an issued invoice can only be corrected after that:
  * https://sdk.myinvois.hasil.gov.my/documentvalidationrules/code-validator-error/ (read 2026-12-26)
  *
  * The SST number is not in the list, because only a registered business has one.
@@ -101,7 +101,12 @@ class MissingInvoiceDetails
     {
         $isTooEarly = $draft->due_date !== null && $draft->due_date->toDateString() < $issueDate;
 
-        return $isTooEarly ? ['due_date' => 'The due date is before the issue date, which is today.'] : [];
+        return match (true) {
+            ! $isTooEarly => [],
+            // A corrected invoice keeps the date on which it was issued.
+            $draft->number !== null => ['due_date' => "The due date is before the issue date of this invoice, {$issueDate}."],
+            default => ['due_date' => 'The due date is before the issue date, which is today.'],
+        };
     }
 
     /**

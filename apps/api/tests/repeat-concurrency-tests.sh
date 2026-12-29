@@ -8,5 +8,5 @@ for run in 1 2 3 4 5 6 7 8 9 10; do
     ./vendor/bin/pest tests/Feature/IssueConcurrencyTest.php tests/Feature/PaymentConcurrencyTest.php \
         tests/Feature/AccessTokenConcurrencyTest.php tests/Feature/SubmitConcurrencyTest.php \
         tests/Feature/ValidationConcurrencyTest.php tests/Feature/CheckTinConcurrencyTest.php \
-        tests/Feature/CancelConcurrencyTest.php
+        tests/Feature/CancelConcurrencyTest.php tests/Feature/CorrectionConcurrencyTest.php
 done

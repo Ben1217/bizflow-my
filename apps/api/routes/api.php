@@ -5,6 +5,7 @@ use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\InvoiceCorrectionController;
 use App\Http\Controllers\InvoicePdfController;
 use App\Http\Controllers\MyInvoisConnectionController;
 use App\Http\Controllers\PaymentController;
@@ -39,6 +40,9 @@ Route::middleware('auth')->group(function () {
         Route::post('invoices/{invoice}/check', [InvoiceController::class, 'check'])->middleware('throttle:12,1,check-validation');
         // LHDN recommends at most 12 a minute.
         Route::post('invoices/{invoice}/cancel', [InvoiceController::class, 'cancel'])->middleware('throttle:10,1,cancel-invoice');
+        // The page asks again after each change, and nothing is saved.
+        Route::post('invoices/{invoice}/correction/preview', [InvoiceCorrectionController::class, 'preview'])->middleware('throttle:60,1,preview-correction');
+        Route::post('invoices/{invoice}/correction', [InvoiceCorrectionController::class, 'store'])->middleware('throttle:10,1,correct-invoice');
         Route::get('invoices/{invoice}/unprintable-text', UnprintableTextController::class);
         Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\SubmissionStatus;
+use App\Invoicing\CannotCorrectException;
 use App\Invoicing\DraftConflictException;
 use App\Invoicing\InvoiceBalance;
 use App\Invoicing\TaxSubtotal;
@@ -152,6 +153,30 @@ class SalesDocument extends Model
         }
         if ($this->version !== $version) {
             throw DraftConflictException::staleVersion();
+        }
+    }
+
+    /**
+     * Call it on a locked invoice, or another request could still change it.
+     *
+     * @param  int  $version  the version that the user saw
+     *
+     * @throws CannotCorrectException
+     */
+    public function refuseUnlessCorrectable(int $version): void
+    {
+        if (! $this->status->canBeCorrected()) {
+            throw CannotCorrectException::notRefused();
+        }
+        if ($this->version !== $version) {
+            throw CannotCorrectException::staleVersion();
+        }
+        if ($this->cancel_requested_at !== null) {
+            throw CannotCorrectException::beingCancelled();
+        }
+        if ($this->submissions->contains(fn (MyInvoisSubmission $attempt): bool => $attempt->status === SubmissionStatus::Pending
+            || $attempt->locked_until?->isFuture() === true)) {
+            throw CannotCorrectException::beingSent();
         }
     }
 

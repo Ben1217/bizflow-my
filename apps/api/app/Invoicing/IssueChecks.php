@@ -28,10 +28,7 @@ class IssueChecks
      */
     public function refuseIncomplete(SalesDocument $invoice, Company $company, string $issueDate): void
     {
-        $this->refuseIfAny([
-            ...$this->missingConnection(),
-            ...$this->missingInvoiceDetails->handle($invoice, $company, $issueDate),
-        ]);
+        $this->refuseIfAny($this->incomplete($invoice, $company, $issueDate));
     }
 
     /**
@@ -41,11 +38,29 @@ class IssueChecks
      */
     public function refuseIfTooLarge(SalesDocument $invoice): void
     {
-        if (InvoiceDocument::isTooLarge($this->invoiceDocument->toJson($invoice, now()))) {
-            $this->refuseIfAny([
-                'lines' => 'This invoice is larger than the 300 KB that LHDN accepts. Shorten its texts, or split it into several invoices.',
-            ]);
-        }
+        $this->refuseIfAny($this->tooLarge($invoice));
+    }
+
+    /**
+     * @param  string  $issueDate  as YYYY-MM-DD
+     * @return array<string, string> a message for the user by field
+     */
+    public function incomplete(SalesDocument $invoice, Company $company, string $issueDate): array
+    {
+        return [
+            ...$this->missingConnection(),
+            ...$this->missingInvoiceDetails->handle($invoice, $company, $issueDate),
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function tooLarge(SalesDocument $invoice): array
+    {
+        return InvoiceDocument::isTooLarge($this->invoiceDocument->toJson($invoice, now()))
+            ? ['lines' => 'This invoice is larger than the 300 KB that LHDN accepts. Shorten its texts, or split it into several invoices.']
+            : [];
     }
 
     /**

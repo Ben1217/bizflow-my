@@ -5,10 +5,12 @@ namespace App\Jobs;
 use App\Actions\SubmitToMyInvois;
 use App\Enums\SubmissionProblem;
 use App\Models\Company;
+use App\Models\SalesDocument;
 use App\Tenancy\CurrentCompany;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
@@ -25,6 +27,17 @@ class SubmitInvoice implements ShouldQueue
     public int $maxExceptions = 3;
 
     public function __construct(public readonly string $companyId, public readonly string $invoiceId) {}
+
+    /**
+     * The worker could otherwise look for the invoice before it is there, or get one that was rolled back. By then the
+     * invoice is saved, so trouble with the queue is no reason to say that it failed. The watchdog sends it later.
+     */
+    public static function dispatchAfterCommitOf(SalesDocument $invoice): void
+    {
+        DB::afterCommit(fn () => rescue(function () use ($invoice): void {
+            self::dispatch($invoice->company_id, $invoice->id);
+        }));
+    }
 
     public function handle(SubmitToMyInvois $submitToMyInvois, CurrentCompany $currentCompany): void
     {

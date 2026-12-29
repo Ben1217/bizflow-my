@@ -11,6 +11,7 @@ use App\Models\MyInvoisSubmission;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\SalesDocument;
+use App\Models\SalesDocumentLine;
 use App\Models\TaxRate;
 use App\Models\User;
 use App\Tenancy\BelongsToCompany;
@@ -195,6 +196,49 @@ function validIn(Company $company, array $submission = [], array $changes = []):
         $invoice->forceFill(['status' => 'valid'])->save();
 
         return $invoice;
+    });
+}
+
+/**
+ * An issued invoice that LHDN found invalid.
+ *
+ * @param  array<string, mixed>  $changes  to the input of the draft
+ */
+function invalidIn(Company $company, array $changes = []): SalesDocument
+{
+    $invoice = validIn($company, [
+        'document_uuid' => (string) Str::ulid(), 'errors' => [['code' => 'CV317', 'message' => 'Wrong state']],
+    ], $changes);
+
+    return currentCompany()->runFor($company, function () use ($invoice): SalesDocument {
+        $invoice->forceFill(['status' => 'invalid'])->save();
+
+        return $invoice->fresh();
+    });
+}
+
+/**
+ * What the page sends to correct an invoice, when the user changed nothing.
+ *
+ * @param  array<string, mixed>  $changes
+ * @param  array<string, mixed>  $firstLine  changes to its first line
+ * @return array<string, mixed>
+ */
+function correctionOf(SalesDocument $invoice, array $changes = [], array $firstLine = []): array
+{
+    return currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), function () use ($invoice, $changes, $firstLine): array {
+        $invoice = $invoice->fresh('lines');
+        $lines = $invoice->lines->map(fn (SalesDocumentLine $line): array => [
+            ...$line->only(['product_id', 'description', 'classification_code', 'unit_code', 'quantity', 'unit_price', 'discount']),
+            'tax_rate_id' => null, 'saved_line' => $line->position, 'keeps_saved_tax' => true,
+        ])->all();
+        $lines[0] = [...$lines[0], ...$firstLine];
+
+        return [
+            'version' => $invoice->version, 'customer_id' => $invoice->customer_id, 'customer_details' => 'saved', 'company_details' => 'saved',
+            'due_date' => $invoice->due_date?->toDateString(), 'payment_terms' => $invoice->payment_terms, 'notes' => $invoice->notes,
+            'round_to_five_sen' => $invoice->round_to_five_sen, 'lines' => $lines, ...$changes,
+        ];
     });
 }
 
