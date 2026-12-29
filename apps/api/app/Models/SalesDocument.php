@@ -11,6 +11,7 @@ use App\Invoicing\TaxSubtotal;
 use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CompanyBuilder;
 use BcMath\Number;
+use Closure;
 use Database\Factories\SalesDocumentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -26,7 +27,7 @@ use LogicException;
 
 /**
  * An invoice. Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
- * Only FinishCancellation may cancel them.
+ * Only FinishCancellation may cancel them, and only CorrectInvoice may change what an issued one says.
  *
  * @property DocumentStatus $status
  * @property Carbon|null $issue_date
@@ -62,6 +63,15 @@ class SalesDocument extends Model
         'status', 'version', 'updated_at', 'queued_at', 'resumed_at', 'cancel_reason', 'cancel_requested_at', 'cancelled_at',
     ];
 
+    // What a correction may change as well. The rest, such as the number and the issue date, stays as it was issued.
+    private const CHANGES_IN_CORRECTION = [
+        'customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen', 'total_excluding_tax', 'total_tax',
+        'total_including_tax', 'rounding', 'total_payable', 'company_snapshot', 'customer_snapshot',
+    ];
+
+    // The invoice that is being corrected right now, see whileCorrecting().
+    private static ?string $correctedId = null;
+
     // From when LHDN found it valid: https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/ (read 2026-12-27)
     private const HOURS_TO_CANCEL = 72;
 
@@ -80,14 +90,44 @@ class SalesDocument extends Model
     protected static function booted(): void
     {
         static::updating(function (SalesDocument $document): void {
-            $isOnlyProgress = array_diff(array_keys($document->getDirty()), self::CHANGES_AFTER_ISSUE) === []
+            $isCorrected = self::isBeingCorrected($document->id) && $document->getOriginal('status')->canBeCorrected();
+            $allowed = [...self::CHANGES_AFTER_ISSUE, ...($isCorrected ? self::CHANGES_IN_CORRECTION : [])];
+            $isAllowed = array_diff(array_keys($document->getDirty()), $allowed) === []
                 && $document->status !== DocumentStatus::Draft;
 
-            if (! $isOnlyProgress) {
+            if (! $isAllowed) {
                 $document->refuseIfIssued();
             }
         });
         static::deleting(fn (SalesDocument $document) => $document->refuseIfIssued());
+    }
+
+    /**
+     * Opens the lock on one invalid or rejected invoice and its lines. It always closes again, also after an error. Only
+     * CorrectInvoice may call it.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $change
+     * @return TResult
+     */
+    public static function whileCorrecting(self $invoice, Closure $change): mixed
+    {
+        if (self::$correctedId !== null) {
+            throw new LogicException('Another invoice is already being corrected.');
+        }
+
+        self::$correctedId = $invoice->id;
+        try {
+            return $change();
+        } finally {
+            self::$correctedId = null;
+        }
+    }
+
+    public static function isBeingCorrected(string $id): bool
+    {
+        return self::$correctedId === $id;
     }
 
     /**

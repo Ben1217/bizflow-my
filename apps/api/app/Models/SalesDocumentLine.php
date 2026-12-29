@@ -34,12 +34,10 @@ class SalesDocumentLine extends Model
 
     private function refuseIfIssued(): void
     {
-        $isIssued = SalesDocument::query()
-            ->whereKey($this->sales_document_id)
-            ->where('status', '!=', DocumentStatus::Draft)
-            ->exists();
+        $status = SalesDocument::query()->whereKey($this->sales_document_id)->first(['status'])?->status;
+        $isCorrected = SalesDocument::isBeingCorrected($this->sales_document_id) && $status?->canBeCorrected() === true;
 
-        if ($isIssued) {
+        if ($status !== null && $status !== DocumentStatus::Draft && ! $isCorrected) {
             throw new LogicException('The lines of an issued document are never changed or deleted.');
         }
     }
