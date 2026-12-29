@@ -946,5 +946,102 @@
       "rounding": "0.00",
       "total_payable": "0.00"
     }
+  },
+  {
+    "name": "M-1: the worked example from the design",
+    "round_to_five_sen": true,
+    "lines": [
+      {"quantity": "3", "unit_price": "19.9000", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "2", "unit_price": "12.3350", "discount": "1.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "1", "unit_price": "100.0000", "discount": "0.00", "tax_type_code": "02", "percentage": "8.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "59.70", "discount": "0.00", "taxable": "59.70", "tax": "5.97", "total": "65.67"},
+        {"gross": "24.67", "discount": "1.00", "taxable": "23.67", "tax": "2.37", "total": "26.04"},
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "8.00", "total": "108.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "83.37", "tax": "8.34"},
+        {"tax_type_code": "02", "taxable": "100.00", "tax": "8.00"}
+      ],
+      "total_excluding_tax": "183.37",
+      "total_tax": "16.34",
+      "total_including_tax": "199.71",
+      "rounding": "-0.01",
+      "total_payable": "199.70"
+    }
+  },
+  {
+    "name": "M-2: tax of 0.005 on a single line rounds up, not to the even digit",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "0.05", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "0.05", "discount": "0.00", "taxable": "0.05", "tax": "0.01", "total": "0.06"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "0.05", "tax": "0.01"}
+      ],
+      "total_excluding_tax": "0.05",
+      "total_tax": "0.01",
+      "total_including_tax": "0.06",
+      "rounding": "0.00",
+      "total_payable": "0.06"
+    }
+  },
+  {
+    "name": "M-3: quantity times price is rounded once on each line, and then added",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "3.3333", "unit_price": "0.9999", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"},
+      {"quantity": "3.3333", "unit_price": "0.9999", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"},
+      {"quantity": "3.3333", "unit_price": "0.9999", "discount": "0.00", "tax_type_code": "06", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "3.33", "discount": "0.00", "taxable": "3.33", "tax": "0.00", "total": "3.33"},
+        {"gross": "3.33", "discount": "0.00", "taxable": "3.33", "tax": "0.00", "total": "3.33"},
+        {"gross": "3.33", "discount": "0.00", "taxable": "3.33", "tax": "0.00", "total": "3.33"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "06", "taxable": "9.99", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "9.99",
+      "total_tax": "0.00",
+      "total_including_tax": "9.99",
+      "rounding": "0.00",
+      "total_payable": "9.99"
+    }
+  },
+  {
+    "name": "M-7: 6%, 10%, exempt and zero-rated give one subtotal for each tax type",
+    "round_to_five_sen": false,
+    "lines": [
+      {"quantity": "1", "unit_price": "100.00", "discount": "0.00", "tax_type_code": "02", "percentage": "6.00"},
+      {"quantity": "1", "unit_price": "50.00", "discount": "0.00", "tax_type_code": "01", "percentage": "10.00"},
+      {"quantity": "1", "unit_price": "30.00", "discount": "0.00", "tax_type_code": "E", "percentage": "0.00"},
+      {"quantity": "1", "unit_price": "20.00", "discount": "0.00", "tax_type_code": "01", "percentage": "0.00"}
+    ],
+    "expected": {
+      "lines": [
+        {"gross": "100.00", "discount": "0.00", "taxable": "100.00", "tax": "6.00", "total": "106.00"},
+        {"gross": "50.00", "discount": "0.00", "taxable": "50.00", "tax": "5.00", "total": "55.00"},
+        {"gross": "30.00", "discount": "0.00", "taxable": "30.00", "tax": "0.00", "total": "30.00"},
+        {"gross": "20.00", "discount": "0.00", "taxable": "20.00", "tax": "0.00", "total": "20.00"}
+      ],
+      "tax_subtotals": [
+        {"tax_type_code": "01", "taxable": "70.00", "tax": "5.00"},
+        {"tax_type_code": "02", "taxable": "100.00", "tax": "6.00"},
+        {"tax_type_code": "E", "taxable": "30.00", "tax": "0.00"}
+      ],
+      "total_excluding_tax": "200.00",
+      "total_tax": "11.00",
+      "total_including_tax": "211.00",
+      "rounding": "0.00",
+      "total_payable": "211.00"
+    }
   }
 ]
