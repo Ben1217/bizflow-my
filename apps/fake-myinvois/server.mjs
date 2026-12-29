@@ -36,6 +36,9 @@ const CLIENT_ID_WHEN_CANCELLING_IS_LOST = 'cancel-lost-answer'
 // Any other TIN belongs to any ID.
 const TIN_WITHOUT_MATCH = 'C4040404040'
 const TIN_WITH_WRONG_FORMAT = 'C4000000000'
+// The TIN check accepts these, and then the document of such a buyer is refused, so that correcting the TIN helps.
+const TIN_WHEN_INVALID = 'C4040404041'
+const TIN_WHEN_REJECTED = 'C4000000001'
 const GENERAL_PUBLIC_TIN = 'EI00000000010'
 const CONSOLIDATED = '004'
 const ID_TYPES = ['NRIC', 'PASSPORT', 'BRN', 'ARMY']
@@ -127,9 +130,12 @@ function cityErrorOf(invoice) {
 const classificationsOf = invoice =>
   invoice.InvoiceLine.map(line => line.Item[0].CommodityClassification[0].ItemClassificationCode[0]._)
 
-function isForGeneralPublic(invoice) {
-  const buyer = Object.fromEntries((invoice.AccountingCustomerParty?.[0].Party[0].PartyIdentification ?? [])
+const buyerIdsOf = invoice =>
+  Object.fromEntries((invoice.AccountingCustomerParty?.[0].Party[0].PartyIdentification ?? [])
     .map(({ ID: [{ schemeID, _ }] }) => [schemeID, _]))
+
+function isForGeneralPublic(invoice) {
+  const buyer = buyerIdsOf(invoice)
   return buyer.TIN === GENERAL_PUBLIC_TIN && [buyer.BRN, buyer.NRIC].includes('NA')
 }
 
@@ -161,7 +167,7 @@ function refuseWhenBusy(response, client) {
 
 /** Why a document is not accepted, or undefined when it is. */
 function refusalOf(invoice, client) {
-  return invoice === null || client === CLIENT_ID_WHEN_REJECTED
+  return invoice === null || client === CLIENT_ID_WHEN_REJECTED || buyerIdsOf(invoice).TIN === TIN_WHEN_REJECTED
     ? { code: 'CF321', message: 'The fake server rejects this document on purpose' }
     : cityErrorOf(invoice) ?? mixedClassificationErrorOf(invoice)
 }
@@ -190,7 +196,7 @@ async function handleSubmission(request, response, client, store) {
   store.documents.push(...accepted.map(({ codeNumber, invoice, uuid }) => ({
     client, uuid, submissionUid, internalId: codeNumber, receivedAt: Date.now(), longId: newId() + newId(),
     dateTimeIssued: `${invoice.IssueDate[0]._}T${invoice.IssueTime[0]._}`,
-    isMisclassified: isWronglyClassified(invoice),
+    isMisclassified: isWronglyClassified(invoice), hasInvalidBuyer: buyerIdsOf(invoice).TIN === TIN_WHEN_INVALID,
   })))
 
   if (client === CLIENT_ID_WHEN_ANSWER_IS_LOST) {
@@ -211,10 +217,12 @@ async function handleSubmission(request, response, client, store) {
 }
 
 /** What LHDN says about a document now. The reasons of an invalid one are only in its details. */
-function viewOf({ client, receivedAt, longId, cancelledAt, cancelReason, isMisclassified, ...document }, validationMs) {
+function viewOf(stored, validationMs) {
+  const { client, receivedAt, longId, cancelledAt, cancelReason, isMisclassified, hasInvalidBuyer, ...document } = stored
   const validatedAt = receivedAt + validationMs
   const isDone = client !== CLIENT_ID_WHEN_NEVER_VALIDATED && Date.now() >= validatedAt
-  const result = client === CLIENT_ID_WHEN_INVALID || isMisclassified ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
+  const isInvalid = client === CLIENT_ID_WHEN_INVALID || isMisclassified || hasInvalidBuyer
+  const result = isInvalid ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
   const status = isDone ? result : 'Submitted'
   return {
     ...document, status,

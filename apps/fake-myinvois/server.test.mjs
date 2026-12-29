@@ -358,3 +358,36 @@ test('finds an invoice to the general public invalid without the consolidated cl
   assert.equal((await detailsOf('INV-000041', '004', '004')).status, 'Valid')
   assert.equal((await send('INV-000042', '004', '022')).rejectedDocuments[0].error.details[0].code, 'CF372')
 })
+
+test('two buyer TINs pass the TIN check, but their documents are found invalid or rejected until the TIN is corrected', async () => {
+  const headers = await login('shop')
+  const send = async (tin) => {
+    const document = JSON.stringify({ Invoice: [{
+      ID: [{ _: 'INV-000050' }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }],
+      AccountingCustomerParty: [{ Party: [{
+        PartyIdentification: [{ ID: [{ _: tin, schemeID: 'TIN' }] }], PostalAddress: [{ CityName: [{ _: 'Ipoh' }] }],
+      }] }],
+    }] })
+    return (await submit(headers, JSON.stringify({ documents: [{
+      format: 'JSON', document: Buffer.from(document).toString('base64'), codeNumber: 'INV-000050',
+      documentHash: createHash('sha256').update(document).digest('hex'),
+    }] }))).json()
+  }
+  for (const tin of ['C4040404041', 'C4000000001']) {
+    const response = await fetch(`${baseUrl}/api/v1.0/taxpayer/validate/${tin}?idType=BRN&idValue=201901234567`, { headers })
+    assert.equal(response.status, 200)
+  }
+
+  const rejected = await send('C4000000001')
+  assert.deepEqual(rejected.acceptedDocuments, [])
+  assert.equal(rejected.rejectedDocuments[0].error.details[0].code, 'CF321')
+
+  const { acceptedDocuments: [invalid] } = await send('C4040404041')
+  const { acceptedDocuments: [corrected] } = await send('C2584563200')
+  await validated()
+  const { body } = await read(headers, `/documents/${invalid.uuid}/details`)
+  assert.equal(body.status, 'Invalid')
+  assert.equal(body.longId, '')
+  assert.equal(body.validationResults.validationSteps.find(({ status }) => status === 'Invalid').error.innerError[0].errorCode, 'CV317')
+  assert.equal((await read(headers, `/documents/${corrected.uuid}/details`)).body.status, 'Valid')
+})

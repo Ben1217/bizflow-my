@@ -142,6 +142,24 @@ These client IDs show what can go wrong with a valid invoice:
 | `cancel-refused` | A credit or debit note refers to this invoice |
 | `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
 
+## Try correcting an invoice
+
+Connect the company to MyInvois with any client ID. Save a customer with an ID and one of these TINs, which are invented. They
+pass the TIN check, but LHDN's stand-in then refuses the document:
+
+| TIN | Answer of the fake server |
+| --- | --- |
+| `C4040404041` | Accepts the document, and finds it invalid after a few seconds |
+| `C4000000001` | Rejects the document at once |
+
+1. Issue an invoice for this customer with a product from the stock, and wait until its status is Invalid or Rejected.
+2. Change the TIN of the customer to any other, such as `C2584563200`.
+3. Open the invoice and choose Correct invoice. LHDN's reasons are beside the form. Choose the current details of the
+   customer, change a quantity if you like, and choose Review correction. Nothing is saved yet.
+4. Choose Correct and send to LHDN. The invoice keeps its number and becomes Valid, and the stock follows the new quantity.
+
+A line keeps the tax that was saved with it, even when the tax rate was changed since. Choose a rate to use the one of today.
+
 ## Use LHDN's sandbox
 
 This starts a second copy of the app, which sends its invoices to LHDN's real sandbox instead of the fake server. It has its own
