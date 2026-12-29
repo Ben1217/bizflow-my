@@ -21,6 +21,8 @@ const CLIENT_ID_WHEN_DOWN = 'server-down'
 // These can log in, and then something goes wrong with each new document.
 const CLIENT_ID_WHEN_REJECTED = 'reject-all'
 const CLIENT_ID_WHEN_BUSY = 'too-busy'
+// The same without the Retry-After header, as the real sandbox answered on 2026-12-28.
+const CLIENT_ID_WHEN_BUSY_WITHOUT_HEADER = 'too-busy-no-header'
 // Keeps the document, but the answer never arrives.
 const CLIENT_ID_WHEN_ANSWER_IS_LOST = 'lost-answer'
 // These get their documents accepted, and then found invalid or never looked at.
@@ -142,6 +144,21 @@ function mixedClassificationErrorOf(invoice) {
     : undefined
 }
 
+/** Answers a client that is always too busy, and says whether it did. */
+function refuseWhenBusy(response, client) {
+  if (client === CLIENT_ID_WHEN_BUSY) {
+    response.setHeader('Retry-After', BUSY_SECONDS)
+    sendError(response, 429, 'TooManyRequests', 'Too many requests')
+    return true
+  }
+  if (client === CLIENT_ID_WHEN_BUSY_WITHOUT_HEADER) {
+    // Only known: the seconds are in "message". LHDN's exact words were not saved, so these are invented.
+    sendJson(response, 429, { message: `The fake server is busy for ${BUSY_SECONDS} seconds` })
+    return true
+  }
+  return false
+}
+
 /** Why a document is not accepted, or undefined when it is. */
 function refusalOf(invoice, client) {
   return invoice === null || client === CLIENT_ID_WHEN_REJECTED
@@ -151,10 +168,7 @@ function refusalOf(invoice, client) {
 
 async function handleSubmission(request, response, client, store) {
   const body = await readBody(request)
-  if (client === CLIENT_ID_WHEN_BUSY) {
-    response.setHeader('Retry-After', BUSY_SECONDS)
-    return sendError(response, 429, 'TooManyRequests', 'Too many requests')
-  }
+  if (refuseWhenBusy(response, client)) return
   const key = `${client} ${body}`
   if (Date.now() - store.bodies.get(key) < DUPLICATE_WINDOW_MS) {
     // A sentence, as in the sandbox, and not the code "DuplicateSubmission" that LHDN documents.
@@ -314,10 +328,7 @@ function handleSearch(url, response, client, store) {
 }
 
 function handleTin(tin, url, response, client) {
-  if (client === CLIENT_ID_WHEN_BUSY) {
-    response.setHeader('Retry-After', BUSY_SECONDS)
-    return sendError(response, 429, 'TooManyRequests', 'Too many requests')
-  }
+  if (refuseWhenBusy(response, client)) return
   if (tin === TIN_WITH_WRONG_FORMAT || !ID_TYPES.includes(url.searchParams.get('idType')) || !url.searchParams.get('idValue')) {
     return sendError(response, 400, 'BadArgument', 'The TIN or the ID has a wrong format')
   }

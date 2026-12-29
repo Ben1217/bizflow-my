@@ -16,6 +16,8 @@ readonly class Answer
         public ?string $documentUuid = null,
         public array $errors = [],
         public int $retryAfter = 0,
+        // Whether LHDN gets too many requests now. That is no failure, and retryAfter says how long to wait.
+        public bool $isBusy = false,
     ) {}
 
     public static function accepted(?string $submissionUid, string $documentUuid): self
@@ -43,7 +45,7 @@ readonly class Answer
 
     public static function notTaken(int $retryAfter): self
     {
-        return new self(AnswerKind::NotTaken, retryAfter: $retryAfter);
+        return new self(AnswerKind::NotTaken, retryAfter: $retryAfter, isBusy: true);
     }
 
     public static function tokenRefused(): self
@@ -54,6 +56,14 @@ readonly class Answer
     public static function unknown(int $retryAfter = 0): self
     {
         return new self(AnswerKind::Unknown, retryAfter: $retryAfter);
+    }
+
+    /**
+     * Too busy to search, so LHDN may or may not have the document.
+     */
+    public static function tooBusyToSearch(int $retryAfter): self
+    {
+        return new self(AnswerKind::Unknown, retryAfter: $retryAfter, isBusy: true);
     }
 
     public static function notFound(): self

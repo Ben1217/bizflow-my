@@ -2,3 +2,9 @@
 .env
 .env.*
 !.env.example
+
+# Database backups and browser pictures, which can hold personal details
+backups/
+.playwright-mcp/
+*.sql
+*.sql.gz

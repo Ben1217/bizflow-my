@@ -187,6 +187,10 @@ test('nobody asks again before the time that LHDN gave', function (string $retry
     'seconds' => ['300', 300],
     'a date' => ['Sun, 27 Dec 2026 02:03:00 GMT', 180],
     'nothing usable' => ['soon', 60],
+    'too short' => ['5', 60],
+    'more than a day' => ['86401', 60],
+    'negative' => ['-300', 60],
+    'no header' => ['', 60],
 ]);
 
 test('a late answer is thrown away when the details changed meanwhile', function (array $change, int $status) {

@@ -82,11 +82,11 @@ after Redis returns.
 
 Everything above is part A.
 
-- [ ] T-8 with two requests for the last unit.
-- [ ] T-12: waiting as long as LHDN asks does not count as a try.
-- [ ] T-25: a job that queries without a company set throws.
-- [ ] T-27: no API response and no log line contains a secret.
-- [ ] M-1, M-2, M-3, M-7 and M-9. Test M-9 in the calculation only, and keep the limit of 100 lines for an invoice.
+- [x] T-8 with two requests for the last unit.
+- [x] T-12: waiting as long as LHDN asks does not count as a try.
+- [x] T-25: a job that queries without a company set throws.
+- [x] T-27: no API response and no log line contains a secret.
+- [x] M-1, M-2, M-3, M-7 and M-9. Test M-9 in the calculation only, and keep the limit of 100 lines for an invoice.
 
 ## Evening 24: invoice page gaps
 
@@ -99,6 +99,10 @@ Goal: the user sees what happened without pressing a button.
 - [ ] Send each notification once, even if the job runs twice.
 - [ ] Show the time sent to LHDN on the PDF in UTC, with Malaysian time beside it. SB-16 needs both.
 - [ ] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
+- [ ] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
+- [ ] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
+- [ ] When LHDN answers 429 to a status check, the wait must not count as a try. Now a few of them make the next check wait up to
+  an hour. Part B of Evening 23 fixed the same for sending.
 - [ ] Complete T-16 (the notification), T-18 (31 December) and T-29 (the web page).
 
 **Done when:** you issue an invoice and watch it become Valid without touching the page.

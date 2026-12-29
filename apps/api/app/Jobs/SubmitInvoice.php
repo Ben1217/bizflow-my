@@ -30,7 +30,7 @@ class SubmitInvoice implements ShouldQueue
     {
         $delay = $currentCompany->runFor(
             Company::query()->findOrFail($this->companyId),
-            fn (): ?int => $submitToMyInvois->handle($this->invoiceId, $this->attempts()),
+            fn (): ?int => $submitToMyInvois->handle($this->invoiceId, $this->attempts(), $this->job?->retryUntil()),
         );
 
         if ($delay !== null) {

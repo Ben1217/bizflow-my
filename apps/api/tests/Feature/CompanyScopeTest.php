@@ -6,9 +6,12 @@ use App\Models\User;
 use App\Tenancy\NoCurrentCompanyException;
 use App\Tenancy\WrongCompanyException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Tests\Fixtures\Models\Nested\UnscopedRecord;
+use Tests\Support\CountCustomers;
 use Tests\Support\ScopedRecord;
 
 uses(RefreshDatabase::class);
@@ -102,6 +105,22 @@ test('T-25: the company is cleared after a request that fails', function () {
         ->assertInternalServerError();
 
     expect(fn () => currentCompany()->get())->toThrow(NoCurrentCompanyException::class);
+});
+
+test('T-25: a job that queries without a company throws, also right after a job that had one', function () {
+    customerIn($this->company);
+    CountCustomers::$counts = [];
+    $failures = [];
+    Event::listen(function (JobFailed $event) use (&$failures): void {
+        $failures[] = $event->exception::class;
+    });
+    CountCustomers::dispatch($this->company->id)->onConnection('database');
+    CountCustomers::dispatch(null)->onConnection('database');
+
+    // One worker runs both, as Horizon does.
+    $this->artisan('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--tries' => 1])->assertSuccessful();
+
+    expect(CountCustomers::$counts)->toBe([1])->and($failures)->toBe([NoCurrentCompanyException::class]);
 });
 
 test('T-25: every model with a company_id column uses the scope', function () {

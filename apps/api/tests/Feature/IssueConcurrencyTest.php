@@ -176,6 +176,26 @@ test('the last stock is sold once, and refused invoices use no number', function
     ($this->assertConsistent)(issued: 5, stock: '0.0000');
 });
 
+test('T-8: of two invoices for the last unit at once, one is issued and the other is refused for lack of stock', function () {
+    ($this->addStock)('1');
+    ($this->addSequence)();
+    $ids = ($this->drafts)(2);
+
+    $answers = ($this->send)(
+        $this->lockSequence,
+        WAITS_FOR_NUMBER,
+        array_map(fn (string $id): array => ($this->issueRequest)($id, "key-{$id}"), $ids),
+    );
+
+    expect(statuses($answers))->toBe([200 => 1, 422 => 1])
+        ->and(collect($answers)->firstWhere('status', 422)['body']['errors'])->toBe([
+            'lines.0.quantity' => ['Line 1: There is not enough stock. The current level is 0.'],
+        ])
+        ->and(jobsOf($answers))->toBe([SubmitInvoice::class])
+        ->and(DB::table('sales_documents')->where('status', 'draft')->whereNull('number')->count())->toBe(1);
+    ($this->assertConsistent)(issued: 1, stock: '0.0000');
+});
+
 test('of issuing and saving at once only one happens, and the invoice is never a mix', function (bool $issuesFirst) {
     ($this->addStock)('10');
     ($this->addSequence)();

@@ -194,14 +194,14 @@ test('starts over with a new moment of issue once LHDN would no longer recognise
         ->and(DB::table('myinvois_submissions')->orderBy('id')->pluck('status')->all())->toBe(['lost', 'accepted']);
 });
 
-test('an unclear answer and an unclear search require reconciliation, and it is never sent again by itself', function (Closure $answer) {
+test('an unclear answer and an unclear search require reconciliation, and it is never sent again by itself', function (Closure $answer, int $delay = 300) {
     ($this->connect)();
     $this->submitAnswers = [fn () => Http::failedConnection()];
     $this->searchAnswers = [$answer];
     ($this->work)();
     $this->travel(60)->seconds();
 
-    ($this->work)(2)->assertReleased(300);
+    ($this->work)(2)->assertReleased($delay);
     expect(($this->status)())->toBe('needs_reconciliation')->and(($this->row)()->sent_at)->not->toBeNull();
     $this->assertDatabaseHas('audit_logs', ['action' => 'needs_reconciliation', 'subject_id' => $this->invoice->id, 'user_id' => null]);
 
@@ -218,7 +218,8 @@ test('an unclear answer and an unclear search require reconciliation, and it is 
     'an error' => [fn () => Http::response('', 500)],
     'an unknown answer' => [fn () => Http::response(['x' => 1])],
     'a refused token' => [fn () => Http::response('', 401)],
-    'too many searches' => [fn () => Http::response('', 429)],
+    // This is no failure, so the delay does not grow.
+    'too many searches' => [fn () => Http::response('', 429), 60],
     'only a part of the list' => [fn () => Http::response(['result' => [], 'metadata' => ['totalPages' => 2, 'totalCount' => 101]])],
 ]);
 
@@ -305,6 +306,140 @@ test('waits as long as LHDN asks, and then sends without a search', function () 
 
     expect(($this->status)())->toBe('submitted');
     Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), 'search'));
+});
+
+test('T-12: a wait that LHDN asks for does not count as a try', function (array $body, array $headers, int $wait) {
+    ($this->connect)();
+    $busy = fn () => Http::response($body, 429, $headers);
+    $this->submitAnswers = [...array_fill(0, 5, $busy), fn () => Http::failedConnection()];
+    $this->searchAnswers = [fn () => Http::response('', 500)];
+
+    // Five waits, and then the delays of a first, second and third failure.
+    foreach ([...array_fill(0, 5, $wait), 60, 300, 900] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+
+    expect(($this->sent)())->toHaveCount(6);
+})->with([
+    'header' => [[], ['Retry-After' => '120'], 120],
+    // As in the sandbox. Its exact words were not saved, so the app does not read them.
+    'message only' => [['message' => 'Invented words with 120 seconds'], [], 60],
+    'neither' => [[], [], 60],
+]);
+
+test('T-12: LHDN is asked again after a minute at the earliest, and impossible times are ignored', function (string $retryAfter, int $wait) {
+    ($this->connect)();
+    $this->submitAnswers = [fn () => Http::response('', 429, ['Retry-After' => $retryAfter])];
+
+    ($this->work)()->assertReleased($wait);
+})->with([
+    'a date' => ['Sun, 27 Dec 2026 02:05:00 GMT', 300],
+    'a whole day' => ['86400', 86400],
+    'too short' => ['5', 60],
+    'zero' => ['0', 60],
+    'negative' => ['-300', 60],
+    'more than a day' => ['86401', 60],
+    'more than a number can hold' => ['99999999999999999999999', 60],
+    'a date in the past' => ['Sun, 27 Dec 2026 01:00:00 GMT', 60],
+    'a date far away' => ['Sun, 27 Dec 2099 01:00:00 GMT', 60],
+    'words' => ['tomorrow', 60],
+]);
+
+test('T-12: a login that LHDN is too busy for does not count as a try either', function () {
+    ($this->connect)();
+    $logins = [429, 429, 429, 503, 503];
+    $this->login = function () use (&$logins) {
+        return Http::response('', array_shift($logins));
+    };
+
+    foreach ([60, 60, 60, 60, 300] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a wait never goes past the day, and LHDN is not asked too early for that', function () {
+    ($this->connect)();
+    $this->submitAnswers = [fn () => Http::response('', 429, ['Retry-After' => '36000'])];
+    SubmitInvoice::dispatch($this->company->id, $this->invoice->id)->onConnection('database');
+    $work = fn () => $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0])->assertSuccessful();
+    foreach (range(1, 2) as $turn) {
+        $work();
+        $this->travel(10)->hours();
+    }
+
+    // Four hours are left, so the job only comes back to end.
+    $work();
+    expect(($this->shown)()['retry_at'])->toBe('2026-12-28T02:00:01.000000Z');
+    $this->travelTo('2026-12-28 02:00:01');
+    $work();
+
+    $this->assertDatabaseCount('jobs', 0);
+    expect(($this->sent)())->toHaveCount(3)
+        ->and(($this->shown)())->toMatchArray(['problem' => 'unavailable', 'retry_at' => null]);
+});
+
+test('T-12: a wait between two failures is as long as LHDN asks, and the delays go on after it', function () {
+    ($this->connect)();
+    $logins = [503, 503, 200];
+    $this->login = function () use (&$logins) {
+        return Http::response(['access_token' => 'the-token', 'expires_in' => 3600], array_shift($logins));
+    };
+    $this->submitAnswers = [fn () => Http::response('', 429, ['Retry-After' => '120']), fn () => Http::failedConnection()];
+
+    foreach ([60, 300, 120, 900] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a wait that LHDN asks for during a search does not count either', function () {
+    ($this->connect)();
+    $this->submitAnswers = [fn () => Http::failedConnection()];
+    $busy = fn () => Http::response('', 429, ['Retry-After' => '120']);
+    $this->searchAnswers = [$busy, $busy, $busy, fn () => Http::failedConnection()];
+
+    foreach ([60, 120, 120, 120, 300] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a new job starts with the first delay again', function () {
+    ($this->connect)();
+    $this->submitAnswers = [fn () => Http::response('', 429, ['Retry-After' => '120']), fn () => Http::failedConnection()];
+    $this->searchAnswers = [fn () => Http::failedConnection()];
+    ($this->work)()->assertReleased(120);
+    $this->travel(120)->seconds();
+
+    foreach ([60, 300] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a real worker stops after a day, also when LHDN only ever asks to wait', function () {
+    ($this->connect)();
+    $this->submitAnswers = [fn () => Http::response('', 429, ['Retry-After' => '7200'])];
+    SubmitInvoice::dispatch($this->company->id, $this->invoice->id)->onConnection('database');
+    $work = fn () => $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0])->assertSuccessful();
+
+    foreach (range(0, 11) as $turn) {
+        $work();
+        $this->travel(2)->hours();
+    }
+    $this->assertDatabaseCount('jobs', 1);
+    expect(($this->sent)())->toHaveCount(12)->and(($this->shown)()['problem'])->toBe('unavailable');
+
+    $this->travel(1)->seconds();
+    $work();
+
+    $this->assertDatabaseCount('jobs', 0);
+    $this->assertDatabaseCount('failed_jobs', 1);
+    expect(($this->sent)())->toHaveCount(12)
+        ->and(($this->status)())->toBe('queued')
+        ->and(($this->shown)())->toMatchArray(['problem' => 'unavailable', 'retry_at' => null]);
 });
 
 test('a busy answer to a second copy does not make it forget the first', function () {

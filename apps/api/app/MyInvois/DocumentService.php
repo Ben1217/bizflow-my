@@ -68,7 +68,7 @@ class DocumentService
         return match (true) {
             $response->successful() => $this->outcome($response, $number),
             $response->status() === 401 => Answer::tokenRefused(),
-            $response->status() === 429 => Answer::notTaken($this->retryAfter($response)),
+            $response->status() === 429 => Answer::notTaken(BusyWait::seconds($response)),
             // LHDN got the same document shortly before, so an earlier answer was lost. It documents the status only for
             // this, and the sandbox gives a sentence instead of the documented code.
             $response->status() === 422 => Answer::unknown($this->retryAfter($response)),
@@ -98,6 +98,9 @@ class DocumentService
 
         if ($response->status() === 401) {
             return Answer::tokenRefused();
+        }
+        if ($response->status() === 429) {
+            return Answer::tooBusyToSearch(BusyWait::seconds($response));
         }
         if (! $response->successful() || ! is_array($response->json('result'))) {
             return Answer::unknown($this->retryAfter($response));
@@ -164,7 +167,7 @@ class DocumentService
                 is_string($status) && strcasecmp($status, 'cancelled') === 0 ? CancellationKind::Cancelled : CancellationKind::Unclear,
             ),
             $response->status() === 401 => new Cancellation(CancellationKind::TokenRefused),
-            $response->status() === 429 => new Cancellation(CancellationKind::NotTaken, retryAfter: $this->retryAfter($response)),
+            $response->status() === 429 => new Cancellation(CancellationKind::NotTaken, retryAfter: BusyWait::seconds($response)),
             in_array($response->status(), [...self::REFUSALS, 404], true) => $this->cancelRefusal($response),
             default => new Cancellation(CancellationKind::Unclear),
         };
