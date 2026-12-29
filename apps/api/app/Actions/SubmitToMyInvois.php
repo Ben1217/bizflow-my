@@ -35,6 +35,9 @@ class SubmitToMyInvois
     // Longer than a job may run (Horizon's timeout is 60), and shorter than the queue waits for it (retry_after is 90).
     private const LOCK_SECONDS = 80;
 
+    // A search looks one second to either side, so it can then tell two documents of an invoice apart.
+    private const SECONDS_BETWEEN_DOCUMENTS = 2;
+
     // LHDN compares a document with those of the last two hours.
     private const HOURS_RECOGNISED = 2;
 
@@ -89,7 +92,7 @@ class SubmitToMyInvois
 
         $invoice = SalesDocument::query()->with('lines')->findOrFail($invoiceId);
         $answer = $isReconciling
-            ? $this->documentService->find($token, (string) $invoice->number, $submission->issued_at)
+            ? $this->documentService->find($token, (string) $invoice->number, $submission->issued_at, $this->acceptedUuids($invoice))
             : $this->send($submission, $invoice, $token);
         $isUnclear = in_array($answer->kind, [AnswerKind::Unknown, AnswerKind::TokenRefused], true);
         $this->requireReconciliationIf($isReconciling && $isUnclear, $invoiceId);
@@ -151,6 +154,10 @@ class SubmitToMyInvois
                 // The user asked again meanwhile, and that job goes on.
                 return null;
             }
+            $secondsToWait = $submission->sent_at === null ? $this->secondsAfterLastDocument($invoice) : 0;
+            if ($secondsToWait > 0) {
+                return $secondsToWait;
+            }
 
             $submission->forceFill([
                 // Only a document that LHDN may have must keep its moment.
@@ -181,6 +188,27 @@ class SubmitToMyInvois
     private function pending(SalesDocument $invoice): ?MyInvoisSubmission
     {
         return $invoice->submissions()->where('status', SubmissionStatus::Pending)->first();
+    }
+
+    /**
+     * LHDN keeps the invalid documents from before a correction, with the same number.
+     *
+     * @return list<string>
+     */
+    private function acceptedUuids(SalesDocument $invoice): array
+    {
+        return array_values($invoice->submissions()->whereNotNull('document_uuid')->pluck('document_uuid')->all());
+    }
+
+    /**
+     * How long to wait before a new document may get its moment of issue.
+     */
+    private function secondsAfterLastDocument(SalesDocument $invoice): int
+    {
+        $last = $invoice->submissions()->where('status', SubmissionStatus::Accepted)->first();
+        $earliest = $last?->issued_at->copy()->addSeconds(self::SECONDS_BETWEEN_DOCUMENTS);
+
+        return $earliest?->isFuture() === true ? (int) ceil(now()->diffInSeconds($earliest)) : 0;
     }
 
     private function send(MyInvoisSubmission $submission, SalesDocument $invoice, string $token): Answer

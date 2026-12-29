@@ -188,13 +188,14 @@ class SalesDocument extends Model
     }
 
     /**
-     * What LHDN accepted, or null when it has nothing or the invoice is cancelled.
+     * What LHDN accepted, or null when the invoice is cancelled or LHDN does not have it as it is now. After a
+     * correction it only has the older version.
      */
     public function acceptedSubmission(): ?MyInvoisSubmission
     {
-        return $this->status === DocumentStatus::Cancelled
-            ? null
-            : $this->submissions->firstWhere('status', SubmissionStatus::Accepted);
+        $latest = $this->submissions->first();
+
+        return $this->status !== DocumentStatus::Cancelled && $latest?->status === SubmissionStatus::Accepted ? $latest : null;
     }
 
     public function isTooLateToCancel(): bool

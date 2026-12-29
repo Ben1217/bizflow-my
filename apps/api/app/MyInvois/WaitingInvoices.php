@@ -11,6 +11,7 @@ use App\Models\SalesDocument;
 use App\Tenancy\CompanyBuilder;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * Tells the invoices that wait for LHDN apart: a job goes on with them, their job is lost, or they need the user. An
@@ -77,8 +78,8 @@ class WaitingInvoices
                 ->where(fn (Builder $either) => $either
                     ->whereHas('submissions', fn (Builder $accepted) => self::needsUser($accepted, SubmissionStatus::Accepted))
                     ->orWhere(fn (Builder $over) => $over
-                        ->whereDoesntHave('submissions', fn (Builder $accepted) => $accepted
-                            ->where('status', SubmissionStatus::Accepted)->where('answered_at', '>', now()->subDay()))
+                        ->whereDoesntHave('submissions', fn (Builder $accepted) => self::newest($accepted, SubmissionStatus::Accepted)
+                            ->where('answered_at', '>', now()->subDay()))
                         ->whereDoesntHave('submissions', fn (Builder $accepted) => self::goesOn($accepted, SubmissionStatus::Accepted))))));
     }
 
@@ -105,8 +106,7 @@ class WaitingInvoices
                     ->whereDoesntHave('submissions', fn (Builder $pending) => self::goesOn($pending, SubmissionStatus::Pending)))
                 ->orWhere(fn (Builder $submitted) => $submitted
                     ->where('status', DocumentStatus::Submitted)
-                    ->whereHas('submissions', fn (Builder $accepted) => $accepted
-                        ->where('status', SubmissionStatus::Accepted)
+                    ->whereHas('submissions', fn (Builder $accepted) => self::newest($accepted, SubmissionStatus::Accepted)
                         ->where('answered_at', '>', $dayAgo)
                         ->where('answered_at', '<=', $latest))
                     ->whereDoesntHave('submissions', fn (Builder $accepted) => self::needsUser($accepted, SubmissionStatus::Accepted))
@@ -129,6 +129,22 @@ class WaitingInvoices
     }
 
     /**
+     * current() as a condition for the database. An invoice that was corrected can have several accepted attempts.
+     *
+     * @param  Builder<MyInvoisSubmission>  $query
+     * @return Builder<MyInvoisSubmission>
+     */
+    private static function newest(Builder $query, SubmissionStatus $status): Builder
+    {
+        return $query->where('status', $status)->whereNotExists(fn (QueryBuilder $newer) => $newer
+            ->from('myinvois_submissions', 'newer')
+            ->whereColumn('newer.company_id', 'myinvois_submissions.company_id')
+            ->whereColumn('newer.sales_document_id', 'myinvois_submissions.sales_document_id')
+            ->whereColumn('newer.id', '>', 'myinvois_submissions.id')
+            ->where('newer.status', $status));
+    }
+
+    /**
      * Whether a try is planned, only just due or running. goesOn() is the same rule for the database.
      */
     private static function isGoingOn(?MyInvoisSubmission $submission): bool
@@ -142,7 +158,7 @@ class WaitingInvoices
      */
     private static function goesOn(Builder $query, SubmissionStatus $status): void
     {
-        $query->where('status', $status)->where(fn (Builder $either) => $either
+        self::newest($query, $status)->where(fn (Builder $either) => $either
             ->where('retry_at', '>', now()->subMinutes(self::MINUTES_OF_GRACE))
             ->orWhere('locked_until', '>', now()));
     }
@@ -152,6 +168,6 @@ class WaitingInvoices
      */
     private static function needsUser(Builder $query, SubmissionStatus $status): void
     {
-        $query->where('status', $status)->whereIn('problem', self::PROBLEMS_FOR_THE_USER);
+        self::newest($query, $status)->whereIn('problem', self::PROBLEMS_FOR_THE_USER);
     }
 }
