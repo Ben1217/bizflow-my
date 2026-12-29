@@ -213,6 +213,11 @@ test('answers mistakes and too many requests', async () => {
   const busy = await submit(await login('too-busy'), submissionOf('INV-000004'))
   assert.equal(busy.status, 429)
   assert.equal(busy.headers.get('Retry-After'), '120')
+
+  const withoutHeader = await submit(await login('too-busy-no-header'), submissionOf('INV-000005'))
+  assert.equal(withoutHeader.status, 429)
+  assert.equal(withoutHeader.headers.get('Retry-After'), null)
+  assert.match((await withoutHeader.json()).message, /120 seconds/)
 })
 
 test('checks whether a TIN belongs to an ID', async () => {
@@ -229,6 +234,11 @@ test('checks whether a TIN belongs to an ID', async () => {
   const busy = await check('C2584563200', id, 'too-busy')
   assert.equal(busy.status, 429)
   assert.equal(busy.headers.get('Retry-After'), '120')
+
+  const withoutHeader = await check('C2584563200', id, 'too-busy-no-header')
+  assert.equal(withoutHeader.status, 429)
+  assert.equal(withoutHeader.headers.get('Retry-After'), null)
+  assert.match((await withoutHeader.json()).message, /120 seconds/)
 })
 
 const cancel = ({ headers, uuid }, body = { status: 'cancelled', reason: 'Wrong buyer' }, url = baseUrl) => fetch(`${url}/api/v1.0/documents/state/${uuid}/state`, {

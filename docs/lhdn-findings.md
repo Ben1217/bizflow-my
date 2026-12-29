@@ -103,7 +103,7 @@ cancelled already.
 | City of the general public | Empty in the sample of a consolidated invoice | Refused with `CF340`, "City is required" | Sends `NA` |
 | Errors of a document that is not accepted | `errorCode`, `error`, `innerError` | `code`, `message`, `details` | Reads both |
 | An identical request, status 422 | An error with the code `DuplicateSubmission` | `error` is only a sentence | Treats every 422 as a lost answer, and looks for the invoice first |
-| Too many requests, status 429 | A `Retry-After` header | No such header, and the seconds are in the `message` | Waits at least a minute anyway |
+| Too many requests, status 429 | A `Retry-After` header | No such header, and the seconds are in the `message`. Its exact words were not saved | Reads the header, and otherwise waits a minute. A status check still counts it as a try |
 | `overallStatus` of a finished submission | Small letters, such as `valid` | `Valid` and `Invalid` | Not affected |
 | `overallStatus` before the result | `in progress` | `InProgress` | Reads both |
 | A submission that was just accepted | – | Status 404 for about one second, seen for one invoice only (`SB1-000006`) | Asks after five seconds |

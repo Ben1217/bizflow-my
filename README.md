@@ -100,8 +100,9 @@ with an ID and one of these TINs:
 | `C4000000000` | Written in a wrong way |
 | Any other | Matches |
 
-With the client ID `too-busy` it asks the app to wait two minutes. LHDN's four General TINs, `EI00000000010` to
-`EI00000000040`, are never sent, because many buyers share them. The app says when one is used for the wrong kind of buyer.
+With the client ID `too-busy` it asks the app to wait two minutes. With `too-busy-no-header` it says so only in a message, like
+LHDN's sandbox, and the app waits one minute. LHDN's four General TINs, `EI00000000010` to `EI00000000040`, are never sent,
+because many buyers share them. The app says when one is used for the wrong kind of buyer.
 
 ## Try the QR code
 

@@ -265,11 +265,16 @@ test('nothing is pending when LHDN did not look at the request', function (Closu
     'token refused twice' => [fn () => Http::response('', 401), 502],
 ]);
 
-test('says how long LHDN wants to wait', function () {
-    $this->answer = fn () => Http::response('', 429, ['Retry-After' => '30']);
+test('says how long LHDN wants to wait', function (array $body, array $headers, string $wait) {
+    $this->answer = fn () => Http::response($body, 429, $headers);
 
-    ($this->cancel)()->assertTooManyRequests()->assertHeader('Retry-After', '30');
-});
+    ($this->cancel)()->assertTooManyRequests()->assertHeader('Retry-After', $wait);
+})->with([
+    'header' => [[], ['Retry-After' => '120'], '120'],
+    'too short' => [[], ['Retry-After' => '30'], '60'],
+    'message only' => [['message' => 'Invented words with 120 seconds'], [], '60'],
+    'neither' => [[], [], '60'],
+]);
 
 test('logs in again when LHDN no longer accepts the token', function () {
     $answers = [401, 200];

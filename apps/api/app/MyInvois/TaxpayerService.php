@@ -5,7 +5,6 @@ namespace App\MyInvois;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use SensitiveParameter;
 
@@ -22,9 +21,6 @@ class TaxpayerService
     private const CONNECT_TIMEOUT_SECONDS = 5;
 
     private const TIMEOUT_SECONDS = 15;
-
-    // When LHDN is busy, but does not say for how long.
-    private const DEFAULT_WAIT_SECONDS = 60;
 
     /**
      * @throws TooManyChecksException
@@ -52,24 +48,8 @@ class TaxpayerService
             400 => TinAnswer::WrongFormat,
             401 => TinAnswer::TokenRefused,
             404 => TinAnswer::NoMatch,
-            429 => throw new TooManyChecksException($this->retryAfter($response)),
+            429 => throw new TooManyChecksException(BusyWait::seconds($response)),
             default => TinAnswer::Unknown,
         };
-    }
-
-    /**
-     * HTTP allows a number of seconds or a date.
-     */
-    private function retryAfter(Response $response): int
-    {
-        $value = $response->header('Retry-After');
-        if (ctype_digit($value)) {
-            $seconds = (int) $value;
-        } else {
-            $time = strtotime($value);
-            $seconds = $time === false ? 0 : $time - Carbon::now()->getTimestamp();
-        }
-
-        return $seconds > 0 ? $seconds : self::DEFAULT_WAIT_SECONDS;
     }
 }

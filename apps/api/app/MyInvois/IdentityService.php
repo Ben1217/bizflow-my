@@ -52,6 +52,10 @@ class IdentityService
             throw new LoginRefusedException;
         }
 
+        if ($response->status() === 429) {
+            throw new MyInvoisUnavailableException('LHDN gets too many logins.', busyFor: BusyWait::seconds($response));
+        }
+
         $token = $response->json('access_token');
         $secondsToLive = $response->json('expires_in');
         if ($response->status() !== 200 || ! is_string($token) || $token === '' || ! is_int($secondsToLive)) {
