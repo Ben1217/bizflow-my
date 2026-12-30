@@ -28,6 +28,14 @@ enum DocumentStatus: string
     }
 
     /**
+     * Whether a job may still send it, or search for it at LHDN.
+     */
+    public function isWaitingToBeSent(): bool
+    {
+        return in_array($this, [self::Queued, self::ReconciliationRequired], true);
+    }
+
+    /**
      * Whether LHDN refused it, so that nobody has a valid document of it.
      */
     public function canBeCorrected(): bool

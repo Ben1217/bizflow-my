@@ -39,6 +39,14 @@ class WaitingInvoices
     }
 
     /**
+     * Whether that day is over, for the job that ends then. An older invoice never had such a day.
+     */
+    public static function hasEnded(SalesDocument $invoice): bool
+    {
+        return self::deadline($invoice)?->isAfter(now()) === false;
+    }
+
+    /**
      * Load the submissions first when there are several invoices. needingAttention() is the same rule for the database.
      */
     public static function attention(SalesDocument $invoice): ?AttentionReason

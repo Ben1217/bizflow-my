@@ -10,6 +10,7 @@ Artisan::command('inspire', function () {
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
 Schedule::command('myinvois:resume-lost-jobs')->everyFiveMinutes();
+Schedule::command('invoices:send-missed-notifications')->everyFiveMinutes();
 
 // Every hour, because a computer that is off at night would miss a daily run.
 Schedule::command('myinvois:delete-old-logs')->hourly();

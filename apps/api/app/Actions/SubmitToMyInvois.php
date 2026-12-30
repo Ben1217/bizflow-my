@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\DocumentStatus;
+use App\Enums\InvoiceAlert;
 use App\Enums\SubmissionProblem;
 use App\Enums\SubmissionStatus;
 use App\Jobs\FetchValidationResult;
@@ -18,6 +19,7 @@ use App\MyInvois\DocumentService;
 use App\MyInvois\InvoiceDocument;
 use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
+use App\MyInvois\WaitingInvoices;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,6 +47,7 @@ class SubmitToMyInvois
         private readonly AccessTokens $accessTokens,
         private readonly DocumentService $documentService,
         private readonly InvoiceDocument $invoiceDocument,
+        private readonly NotifyIssuer $notifyIssuer,
     ) {}
 
     /**
@@ -80,6 +83,7 @@ class SubmitToMyInvois
         } catch (LoginRefusedException) {
             $this->requireReconciliationIf($isReconciling, $invoiceId);
             $this->release($submission, SubmissionProblem::LoginRefused);
+            $this->notifyIssuer->handle($invoiceId, InvoiceAlert::LoginRefused);
 
             return null;
         } catch (MyInvoisUnavailableException $exception) {
@@ -121,13 +125,33 @@ class SubmitToMyInvois
         DB::transaction(function () use ($invoiceId, $problem): void {
             $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
             $submission = $this->pending($invoice);
-            // A newer job may still go on.
-            if ($submission !== null && ! $submission->retry_at?->isFuture()) {
+            if ($submission === null) {
+                // The job never got to work, for example because no worker ran.
+                $isUnexpected = false;
+            } elseif (! $submission->retry_at?->isFuture()) {
                 // The lock stays until it ends, because a newer job may be busy right now.
                 $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save();
                 $this->requireReconciliationIf($submission->sent_at !== null, $invoiceId);
+                $isUnexpected = $problem === SubmissionProblem::Unexpected;
+            } else {
+                // A newer job still goes on.
+                return;
             }
+
+            $this->notifyThatItStopped($invoice, $isUnexpected);
         });
+    }
+
+    /**
+     * Not when the user had it sent again meanwhile, which starts a new day.
+     */
+    private function notifyThatItStopped(SalesDocument $invoice, bool $isUnexpected): void
+    {
+        if ($isUnexpected) {
+            $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Unexpected);
+        } elseif ($invoice->status->isWaitingToBeSent() && WaitingInvoices::hasEnded($invoice)) {
+            $this->notifyIssuer->handle($invoice->id, InvoiceAlert::TimedOut);
+        }
     }
 
     /**
@@ -140,7 +164,7 @@ class SubmitToMyInvois
         return DB::transaction(function () use ($invoiceId, $isRetry): MyInvoisSubmission|int|null {
             // Locks the invoice, because there may be no submission to lock yet.
             $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
-            if (! in_array($invoice->status, [DocumentStatus::Queued, DocumentStatus::ReconciliationRequired], true)) {
+            if (! $invoice->status->isWaitingToBeSent()) {
                 return null;
             }
 
@@ -181,6 +205,7 @@ class SubmitToMyInvois
             if ($invoice->status === DocumentStatus::Queued) {
                 $invoice->forceFill(['status' => DocumentStatus::ReconciliationRequired])->save();
                 AuditLog::ofInvoice(DocumentStatus::ReconciliationRequired->value, $invoice, user: null);
+                $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Reconciliation);
             }
         });
     }
@@ -305,6 +330,9 @@ class SubmitToMyInvois
             ])->save();
             $invoice->forceFill(['status' => $invoiceStatus])->save();
             AuditLog::ofInvoice($invoiceStatus->value, $invoice, user: null);
+            if ($invoiceStatus === DocumentStatus::Rejected) {
+                $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Rejected);
+            }
             if ($checkIn !== null) {
                 FetchValidationResult::dispatch($invoice->company_id, $invoice->id)->delay($checkIn)->afterCommit();
             }

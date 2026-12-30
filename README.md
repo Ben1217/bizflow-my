@@ -217,6 +217,11 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - Cancelling an invoice, at LHDN too when it is valid there, with a reason and within LHDN's 72 hours. The stock comes back
   exactly once. When LHDN gives no clear answer, the page says so, and the invoice changes only once LHDN confirms it. An
   invoice that was cancelled on LHDN's website is cancelled in the app at the next check, which the user starts with a button
+- An email to the person who issued an invoice, or last corrected it, when LHDN finds it invalid or rejects it, when it requires
+  reconciliation, and when the app stops trying: after a day, after a refused login or after a mistake in the app. It has the
+  number, the status and a link, and no details of the customer or the company. There is one for each attempt and result.
+  When the email cannot be sent, the app tries again for a day, and the invoice is not affected.
+  Every invoice gets its own email, so when many fail together, for example because LHDN refuses the login, as many emails arrive
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 

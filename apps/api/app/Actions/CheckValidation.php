@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\DocumentStatus;
+use App\Enums\InvoiceAlert;
 use App\Enums\SubmissionProblem;
 use App\Enums\SubmissionStatus;
 use App\Models\AuditLog;
@@ -16,6 +17,7 @@ use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
 use App\MyInvois\Validation;
 use App\MyInvois\ValidationKind;
+use App\MyInvois\WaitingInvoices;
 use Closure;
 use Illuminate\Support\Facades\DB;
 
@@ -38,6 +40,7 @@ class CheckValidation
         private readonly AccessTokens $accessTokens,
         private readonly DocumentService $documentService,
         private readonly FinishCancellation $finishCancellation,
+        private readonly NotifyIssuer $notifyIssuer,
     ) {}
 
     /**
@@ -74,7 +77,7 @@ class CheckValidation
         try {
             $token = $this->accessTokens->of($connection);
         } catch (LoginRefusedException) {
-            return $this->stop($submission, SubmissionProblem::LoginRefused);
+            return $this->stop($submission, SubmissionProblem::LoginRefused, InvoiceAlert::LoginRefused);
         } catch (MyInvoisUnavailableException $exception) {
             return $exception->busyFor === null
                 ? $this->askLater($submission, SubmissionProblem::Unavailable, $attempt)
@@ -111,7 +114,9 @@ class CheckValidation
         $submission = $this->accepted($invoiceId);
         // A newer job may still go on.
         if ($submission !== null && ! $submission->retry_at?->isFuture()) {
-            $this->stop($submission, $isMistake ? SubmissionProblem::Unexpected : $submission->problem);
+            $isMistake
+                ? $this->stop($submission, SubmissionProblem::Unexpected, InvoiceAlert::Unexpected)
+                : $this->stop($submission, $submission->problem, InvoiceAlert::TimedOut);
         }
     }
 
@@ -139,6 +144,9 @@ class CheckValidation
             ])->save();
             $invoice->forceFill(['status' => $status])->save();
             AuditLog::ofInvoice($status->value, $invoice, user: null);
+            if ($status === DocumentStatus::Invalid) {
+                $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Invalid);
+            }
         });
 
         return null;
@@ -159,9 +167,17 @@ class CheckValidation
         return null;
     }
 
-    private function stop(MyInvoisSubmission $submission, ?SubmissionProblem $problem): null
+    /**
+     * @param  InvoiceAlert|null  $alert  what to tell the user, or null when they stopped it themselves
+     */
+    private function stop(MyInvoisSubmission $submission, ?SubmissionProblem $problem, ?InvoiceAlert $alert = null): null
     {
-        $this->whileSubmitted($submission, fn () => $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save());
+        $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, $problem, $alert): void {
+            $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save();
+            if ($alert !== null && ($alert !== InvoiceAlert::TimedOut || WaitingInvoices::hasEnded($invoice))) {
+                $this->notifyIssuer->handle($invoice->id, $alert);
+            }
+        });
 
         return null;
     }
