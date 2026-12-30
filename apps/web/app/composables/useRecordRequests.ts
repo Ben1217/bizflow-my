@@ -4,6 +4,7 @@ const HTTP_CONFLICT = 409
 const HTTP_UNPROCESSABLE = 422
 const HTTP_TOO_MANY_REQUESTS = 429
 const HTTP_BAD_GATEWAY = 502
+const HTTP_UNAVAILABLE = 503
 
 /**
  * Saves and deletes one kind of record.
@@ -16,6 +17,8 @@ export function useRecordRequests(noun: string) {
   const isPending = ref(false)
   // Whether the last request was refused because of what is saved now.
   const hasConflict = ref(false)
+  // Whether the last request was saved, but the server cannot do the rest now.
+  const isDelayed = ref(false)
 
   function showFieldErrors(errors: FieldErrors, action = 'saved') {
     fieldErrors.value = errors
@@ -43,6 +46,7 @@ export function useRecordRequests(noun: string) {
     requestError.value = ''
     fieldErrors.value = {}
     hasConflict.value = false
+    isDelayed.value = false
 
     try {
       const response = await $fetch.raw<T & { message?: string, errors?: FieldErrors }>(url, {
@@ -71,6 +75,10 @@ export function useRecordRequests(noun: string) {
         // Another service such as LHDN did not answer, and the message says which one.
         requestError.value = response._data.message
       }
+      else if (response.status === HTTP_UNAVAILABLE && response._data?.message) {
+        requestError.value = response._data.message
+        isDelayed.value = true
+      }
       else {
         requestError.value = `The ${noun} could not be ${action}. Try again.`
       }
@@ -90,5 +98,5 @@ export function useRecordRequests(noun: string) {
     return await request(...options) !== null
   }
 
-  return { fieldErrors, requestError, isPending, hasConflict, refuse, request, send }
+  return { fieldErrors, requestError, isPending, hasConflict, isDelayed, refuse, request, send }
 }

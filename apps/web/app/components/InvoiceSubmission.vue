@@ -6,7 +6,7 @@ const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
 
 const paths = useCompanyPaths()
 const invoiceUrl = `${paths.api}/invoices/${encodeURIComponent(invoice.id)}`
-const { requestError, isPending, request } = useRecordRequests('invoice')
+const { requestError, isPending, isDelayed, request } = useRecordRequests('invoice')
 const heading = useTemplateRef('heading')
 const message = ref('')
 const isChecking = ref(false)
@@ -103,6 +103,21 @@ async function send() {
     const { data } = response.body
     emit('sent')
     await show(data, data.status === 'queued' ? 'The invoice is being sent. This page shows the result by itself.' : '')
+  }
+  else if (isDelayed.value) {
+    await showDelayed()
+  }
+}
+
+/** The invoice is saved as waiting, so the page shows that below the message. */
+async function showDelayed() {
+  try {
+    const { data } = await $fetch<{ data: Invoice }>(invoiceUrl)
+    emit('sent')
+    await show(data, '')
+  }
+  catch {
+    // The message already says what the user can do.
   }
 }
 

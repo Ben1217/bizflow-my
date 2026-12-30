@@ -98,8 +98,8 @@ Goal: the user sees what happened without pressing a button.
   for now.
 - [ ] Send each notification once, even if the job runs twice.
 - [x] Show the time sent to LHDN on the PDF in UTC, with Malaysian time beside it. SB-16 needs both.
-- [ ] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
-- [ ] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
+- [x] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
+- [x] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
 - [ ] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
 - [ ] When LHDN answers 429 to a status check, the wait must not count as a try. Now a few of them make the next check wait up to
   an hour. Part B of Evening 23 fixed the same for sending.
