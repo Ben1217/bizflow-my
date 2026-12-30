@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\SubmissionStatus;
 use App\Invoicing\CannotCorrectException;
+use App\Invoicing\CreditNoteRefusedException;
 use App\Invoicing\DraftConflictException;
 use App\Invoicing\InvoiceBalance;
 use App\Invoicing\TaxSubtotal;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -27,7 +29,9 @@ use Illuminate\Support\Carbon;
 use LogicException;
 
 /**
- * An invoice. Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
+ * An invoice. Queries only find invoices, because CreditNote uses the same table for its own type.
+ *
+ * Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
  * Only FinishCancellation may cancel them, and only CorrectInvoice may change what an issued one says.
  *
  * @property DocumentStatus $status
@@ -45,7 +49,8 @@ use LogicException;
  * @property Carbon|null $resumed_at when the watchdog last started a lost job again
  * @property Carbon|null $cancel_requested_at set while LHDN may have cancelled it without our knowing
  * @property Carbon|null $cancelled_at
- * @property numeric-string|null $amount_paid only when it is loaded with withAmountPaid()
+ * @property numeric-string|null $amount_paid only when it is loaded with withPaidAndCredited()
+ * @property numeric-string|null $amount_credited only when it is loaded with withPaidAndCredited()
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
 #[Hidden(['company_snapshot', 'customer_snapshot'])]
@@ -55,9 +60,9 @@ class SalesDocument extends Model
     use BelongsToCompany, HasFactory, HasUlids;
 
     // What InvoiceResource shows beside the document itself.
-    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments', 'submissions'];
+    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments', 'submissions', 'creditNotes.lines'];
 
-    private const NOTHING_PAID = '0.00';
+    private const NOTHING = '0.00';
 
     // What may still change once it is issued.
     private const CHANGES_AFTER_ISSUE = [
@@ -82,6 +87,11 @@ class SalesDocument extends Model
     // The server clock is in UTC, which is still on the day before during the Malaysian morning.
     public const TIME_ZONE = 'Asia/Kuala_Lumpur';
 
+    // What each model of this table creates and finds.
+    protected const TYPE = DocumentType::Invoice;
+
+    private const ONLY_THIS_TYPE = 'type';
+
     protected $attributes = [
         'type' => DocumentType::Invoice->value,
         'status' => DocumentStatus::Draft->value,
@@ -90,6 +100,9 @@ class SalesDocument extends Model
 
     protected static function booted(): void
     {
+        // Without it, a credit note could be paid, corrected or sent to LHDN as if it were an invoice.
+        static::addGlobalScope(self::ONLY_THIS_TYPE, fn (Builder $query) => $query->where($query->qualifyColumn('type'), static::TYPE));
+
         static::updating(function (SalesDocument $document): void {
             $isCorrected = self::isBeingCorrected($document->id) && $document->getOriginal('status')->canBeCorrected();
             $allowed = [...self::CHANGES_AFTER_ISSUE, ...($isCorrected ? self::CHANGES_IN_CORRECTION : [])];
@@ -129,6 +142,22 @@ class SalesDocument extends Model
     public static function isBeingCorrected(string $id): bool
     {
         return self::$correctedId === $id;
+    }
+
+    /**
+     * The status of a document of any type, for the guard of its lines.
+     */
+    public static function statusOf(string $id): ?DocumentStatus
+    {
+        return self::query()->withoutGlobalScope(self::ONLY_THIS_TYPE)->whereKey($id)->first(['status'])?->status;
+    }
+
+    /**
+     * Whether an invoice or a credit note was issued with this key, because they share the column.
+     */
+    public static function isKeyUsed(string $key): bool
+    {
+        return self::query()->withoutGlobalScope(self::ONLY_THIS_TYPE)->where('issue_key', $key)->exists();
     }
 
     /**
@@ -181,6 +210,26 @@ class SalesDocument extends Model
     }
 
     /**
+     * Whether it can have a credit note now. While LHDN is asked to cancel the invoice, that may already have happened.
+     */
+    public function isCreditable(): bool
+    {
+        return $this->status === DocumentStatus::Valid && $this->cancel_requested_at === null;
+    }
+
+    /**
+     * Call it on a locked invoice, or another request could still change it.
+     *
+     * @throws CreditNoteRefusedException
+     */
+    public function refuseUnlessCreditable(): void
+    {
+        if (! $this->isCreditable()) {
+            throw $this->status === DocumentStatus::Valid ? CreditNoteRefusedException::beingCancelled() : CreditNoteRefusedException::notValid();
+        }
+    }
+
+    /**
      * A last guard for mistakes in the code. Users get a DraftConflictException before it comes to this.
      */
     private function refuseIfIssued(): void
@@ -211,7 +260,8 @@ class SalesDocument extends Model
      */
     public function lines(): HasMany
     {
-        return $this->hasMany(SalesDocumentLine::class)->orderBy('position');
+        // Named, because it would follow the name of the model, and a credit note has another one.
+        return $this->hasMany(SalesDocumentLine::class, 'sales_document_id')->orderBy('position');
     }
 
     /**
@@ -222,6 +272,26 @@ class SalesDocument extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class)->orderBy('id');
+    }
+
+    /**
+     * In the order they were issued, the cancelled ones too.
+     *
+     * @return HasMany<CreditNote, $this>
+     */
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class, 'original_document_id')->orderBy('id');
+    }
+
+    /**
+     * The ones that count.
+     *
+     * @return Collection<int, CreditNote>
+     */
+    public function activeCreditNotes(): Collection
+    {
+        return $this->creditNotes->where('status', '!=', DocumentStatus::Cancelled);
     }
 
     /**
@@ -277,29 +347,42 @@ class SalesDocument extends Model
     }
 
     /**
-     * Uses the sum of withAmountPaid() when the query added it, or else the payments themselves.
+     * Uses the sums of withPaidAndCredited() when the query added them, or else the payments and credit notes themselves.
      */
     public function balance(): InvoiceBalance
     {
-        $paid = array_key_exists('amount_paid', $this->attributes)
-            ? new Number($this->amount_paid ?? self::NOTHING_PAID)
-            : $this->payments->whereNull('voided_at')->reduce(
-                fn (Number $sum, Payment $payment): Number => $sum->add($payment->amount),
-                new Number(self::NOTHING_PAID),
-            );
+        $hasSums = array_key_exists('amount_paid', $this->attributes);
 
-        return new InvoiceBalance(new Number($this->total_payable), $paid);
+        return new InvoiceBalance(
+            totalPayable: new Number($this->total_payable),
+            amountPaid: $hasSums
+                ? new Number($this->amount_paid ?? self::NOTHING)
+                : $this->sum($this->payments->whereNull('voided_at')->pluck('amount')->all()),
+            amountCredited: $hasSums
+                ? new Number($this->amount_credited ?? self::NOTHING)
+                : $this->sum($this->activeCreditNotes()->pluck('total_payable')->all()),
+        );
     }
 
     /**
-     * Lets the database add up the payments, for lists that do not show the payments themselves.
+     * @param  array<numeric-string>  $amounts
+     */
+    private function sum(array $amounts): Number
+    {
+        return array_reduce($amounts, fn (Number $sum, string $amount): Number => $sum->add($amount), new Number(self::NOTHING));
+    }
+
+    /**
+     * Lets the database add up the payments and credit notes, for lists that do not show them.
      *
      * @param  CompanyBuilder<self>  $query
      */
     #[Scope]
-    protected function withAmountPaid(CompanyBuilder $query): void
+    protected function withPaidAndCredited(CompanyBuilder $query): void
     {
-        $query->withSum(['payments as amount_paid' => fn (Builder $payments) => $payments->whereNull('voided_at')], 'amount');
+        $query
+            ->withSum(['payments as amount_paid' => fn (Builder $payments) => $payments->whereNull('voided_at')], 'amount')
+            ->withSum(['creditNotes as amount_credited' => fn (Builder $notes) => $notes->where('status', '!=', DocumentStatus::Cancelled)], 'total_payable');
     }
 
     /**

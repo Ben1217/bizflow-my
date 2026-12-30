@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
 /**
+ * @property int $position
+ * @property string|null $original_line_id only on a credit note, the line of the invoice that it credits
+ * @property bool|null $goods_returned only when a credit note credits a quantity
  * @property TaxType|null $tax_type_code
  * @property numeric-string $quantity
  * @property numeric-string $unit_price
@@ -34,7 +37,7 @@ class SalesDocumentLine extends Model
 
     private function refuseIfIssued(): void
     {
-        $status = SalesDocument::query()->whereKey($this->sales_document_id)->first(['status'])?->status;
+        $status = SalesDocument::statusOf($this->sales_document_id);
         $isCorrected = SalesDocument::isBeingCorrected($this->sales_document_id) && $status?->canBeCorrected() === true;
 
         if ($status !== null && $status !== DocumentStatus::Draft && ! $isCorrected) {
@@ -51,11 +54,20 @@ class SalesDocumentLine extends Model
     }
 
     /**
+     * @return BelongsTo<self, $this>
+     */
+    public function originalLine(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'original_line_id');
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
     {
         return [
+            'goods_returned' => 'boolean',
             'quantity' => 'decimal:4',
             'unit_price' => 'decimal:4',
             'discount' => 'decimal:2',

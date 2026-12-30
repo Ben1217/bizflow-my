@@ -4,8 +4,12 @@ namespace App\Stock;
 
 use App\Actions\ChangeStock;
 use App\Enums\StockReason;
+use App\Invoicing\CreditNoteRefusedException;
+use App\Invoicing\PrintedNumber;
+use App\Models\CreditNote;
 use App\Models\Product;
 use App\Models\SalesDocument;
+use App\Models\SalesDocumentLine;
 use App\Models\StockLevel;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -22,9 +26,9 @@ use Illuminate\Validation\ValidationException;
  */
 class InvoiceStock
 {
-    // Only the app writes these, and it notes the number of the invoice. A change by hand has other reasons, so it never
-    // counts, whatever its note says.
-    private const REASONS = [StockReason::Sale, StockReason::SaleCancelled];
+    // Only the app writes these, and it notes the number of the invoice or credit note. A change by hand has other
+    // reasons, so it never counts, whatever its note says.
+    private const REASONS = StockReason::OF_DOCUMENTS;
 
     public function __construct(
         private readonly ChangeStock $changeStock,
@@ -165,25 +169,85 @@ class InvoiceStock
     }
 
     /**
-     * What the invoice took and did not give back, by product. It comes from the movements and not from the lines, because
-     * a product may not have been tracked back then.
+     * Returns the goods of a credit note that came back, but never more than the invoice still holds. It holds nothing
+     * of a product that was not tracked when it was sold.
+     */
+    public function returnGoods(SalesDocument $invoice, CreditNote $note, User $user): void
+    {
+        $held = $this->heldBy($invoice);
+        $returned = $note->lines()->where('goods_returned', true)->whereNotNull('product_id')->get()->groupBy('product_id');
+        foreach (array_intersect_key($held, $returned->all()) as $productId => $quantity) {
+            $cameBack = $returned[$productId]->reduce(
+                fn (Number $sum, SalesDocumentLine $line): Number => $sum->add($line->quantity), new Number(0),
+            );
+            $product = Product::query()->findOrFail($productId);
+            $this->changeStock->handle($product, StockReason::GoodsReturned, (string) min($cameBack, new Number($quantity)), $note->number, $user);
+        }
+    }
+
+    /**
+     * Undoes returnGoods(), or refuses with every product that is short. The exception then undoes all changes.
+     *
+     * @throws CreditNoteRefusedException
+     */
+    public function takeBackGoods(CreditNote $note, User $user): void
+    {
+        $shortages = [];
+        foreach ($this->added([$note->number]) as $productId => $quantity) {
+            $product = Product::query()->findOrFail($productId);
+            try {
+                $this->changeStock->handle($product, StockReason::ReturnCancelled, $quantity, $note->number, $user);
+            } catch (StockChangeRefusedException $exception) {
+                $shortages[] = "{$product->name} ({$product->sku}): ".PrintedNumber::quantity($quantity)." came back, and the current level is {$exception->level}.";
+            }
+        }
+
+        if ($shortages !== []) {
+            throw CreditNoteRefusedException::goodsAreGone($shortages);
+        }
+    }
+
+    /**
+     * What the invoice took and neither it nor its credit notes gave back, by product. It comes from the movements and not
+     * from the lines, because a product may not have been tracked back then.
      *
      * @return array<string, numeric-string>
      */
     private function heldBy(SalesDocument $invoice): array
     {
-        /** @var array<string, numeric-string> $held MySQL answers decimals as text */
-        $held = StockMovement::query()
-            ->where('note', $invoice->number)
+        return $this->moved([$invoice->number, ...$invoice->creditNotes->pluck('number')], '-SUM(quantity)');
+    }
+
+    /**
+     * What these documents added to the stock and did not take out again, by product.
+     *
+     * @param  list<string|null>  $numbers
+     * @return array<string, numeric-string>
+     */
+    private function added(array $numbers): array
+    {
+        return $this->moved($numbers, 'SUM(quantity)');
+    }
+
+    /**
+     * @param  array<string|null>  $numbers
+     * @param  literal-string  $sum
+     * @return array<string, numeric-string>
+     */
+    private function moved(array $numbers, string $sum): array
+    {
+        /** @var array<string, numeric-string> $moved MySQL answers decimals as text */
+        $moved = StockMovement::query()
+            ->whereIn('note', $numbers)
             ->whereIn('reason', self::REASONS)
             ->groupBy('product_id')
-            ->selectRaw('product_id, -SUM(quantity) AS held')
-            // Always in the same order, so that two invoices with the same products cannot wait for each other.
+            ->selectRaw("product_id, {$sum} AS moved")
+            // Always in the same order, so that two documents with the same products cannot wait for each other.
             ->orderBy('product_id')
-            ->pluck('held', 'product_id')
+            ->pluck('moved', 'product_id')
             ->all();
 
-        return array_filter($held, fn (string $quantity): bool => (new Number($quantity))->compare(0) > 0);
+        return array_filter($moved, fn (string $quantity): bool => (new Number($quantity))->compare(0) > 0);
     }
 
     /**

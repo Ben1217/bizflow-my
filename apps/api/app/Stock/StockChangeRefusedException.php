@@ -9,7 +9,7 @@ use RuntimeException;
  */
 class StockChangeRefusedException extends RuntimeException
 {
-    private function __construct(public readonly string $field, string $message)
+    private function __construct(public readonly string $field, string $message, public readonly ?string $level = null)
     {
         parent::__construct($message);
     }
@@ -29,6 +29,6 @@ class StockChangeRefusedException extends RuntimeException
         // 3.5000 is easier to read as 3.5, and the column always has decimals.
         $shortLevel = rtrim(rtrim($level, '0'), '.');
 
-        return new self('quantity', "There is not enough stock. The current level is {$shortLevel}.");
+        return new self('quantity', "There is not enough stock. The current level is {$shortLevel}.", $shortLevel);
     }
 }

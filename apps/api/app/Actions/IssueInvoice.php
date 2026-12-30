@@ -4,19 +4,18 @@ namespace App\Actions;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Invoicing\DocumentNumbers;
 use App\Invoicing\DraftConflictException;
 use App\Invoicing\IssueChecks;
 use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\Company;
-use App\Models\DocumentSequence;
 use App\Models\SalesDocument;
 use App\Models\User;
 use App\Stock\InvoiceStock;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use LogicException;
 
 /**
  * Turns a draft into a final invoice: all of it happens, or nothing does.
@@ -25,11 +24,6 @@ class IssueInvoice
 {
     // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
     private const ATTEMPTS = 3;
-
-    private const NUMBER_FORMAT = '%s-%06d';
-
-    // Short enough for our column, which holds 50 characters.
-    private const PREFIX_PATTERN = '/\A[A-Za-z0-9-]{1,20}\z/';
 
     public const COMPANY_DETAILS = [
         'name', 'tin', 'registration_type', 'registration_number', 'sst_number', 'msic_code', 'address_line_1',
@@ -44,6 +38,7 @@ class IssueInvoice
     public function __construct(
         private readonly IssueChecks $issueChecks,
         private readonly InvoiceStock $invoiceStock,
+        private readonly DocumentNumbers $documentNumbers,
     ) {}
 
     /**
@@ -95,7 +90,7 @@ class IssueInvoice
 
     private function refuseUsedKey(string $key): void
     {
-        if (SalesDocument::query()->where('issue_key', $key)->exists()) {
+        if (SalesDocument::isKeyUsed($key)) {
             throw ValidationException::withMessages([
                 'idempotency_key' => 'This Idempotency-Key was already used for another invoice.',
             ]);
@@ -110,7 +105,7 @@ class IssueInvoice
         $this->issueChecks->refuseIncomplete($invoice, $company, $today);
         $this->issueChecks->refuseWrongAmounts($invoice);
 
-        $number = $this->takeNumber($invoice);
+        $number = $this->documentNumbers->take(DocumentType::Invoice);
         $this->invoiceStock->take($invoice, $number, $user);
 
         $invoice->forceFill([
@@ -127,52 +122,6 @@ class IssueInvoice
         $this->issueChecks->refuseIfTooLarge($invoice);
         $this->addAuditLog($invoice, $user);
         SubmitInvoice::dispatchAfterCommitOf($invoice);
-    }
-
-    private function takeNumber(SalesDocument $invoice): string
-    {
-        $this->addMissingSequence($invoice);
-        $sequence = DocumentSequence::query()
-            ->where('document_type', DocumentType::Invoice)
-            ->lockForUpdate()
-            ->firstOrFail();
-
-        $number = $sequence->next_number;
-        $sequence->forceFill(['next_number' => $number + 1])->save();
-
-        return sprintf(self::NUMBER_FORMAT, $this->numberPrefix(), $number);
-    }
-
-    private function numberPrefix(): string
-    {
-        $prefix = config('invoicing.number_prefix');
-        if (! is_string($prefix) || preg_match(self::PREFIX_PATTERN, $prefix) !== 1) {
-            throw new LogicException('INVOICE_NUMBER_PREFIX must be 1 to 20 letters, digits or hyphens.');
-        }
-
-        return $prefix;
-    }
-
-    /**
-     * Added before it is locked, because locking a row that is missing would block the first invoices of other
-     * companies. Not added again, because that locks the row for reading, and then two requests that both go on to
-     * change it wait for each other.
-     */
-    private function addMissingSequence(SalesDocument $invoice): void
-    {
-        if (DocumentSequence::query()->where('document_type', DocumentType::Invoice)->exists()) {
-            return;
-        }
-
-        // "OrIgnore", because another request could have added it since.
-        DocumentSequence::query()->insertOrIgnore([
-            'id' => (new DocumentSequence)->newUniqueId(),
-            'company_id' => $invoice->company_id,
-            'document_type' => DocumentType::Invoice->value,
-            'next_number' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
     }
 
     private function addAuditLog(SalesDocument $invoice, User $user): void

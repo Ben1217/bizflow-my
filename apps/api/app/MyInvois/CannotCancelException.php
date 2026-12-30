@@ -4,6 +4,7 @@ namespace App\MyInvois;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use RuntimeException;
 
 /**
@@ -32,6 +33,16 @@ class CannotCancelException extends RuntimeException
     public static function hasPayments(): self
     {
         return new self('This invoice has payments. Void them first, and then cancel the invoice.');
+    }
+
+    /**
+     * @param  array<string|null>  $numbers
+     */
+    public static function hasCreditNotes(array $numbers): self
+    {
+        $notes = count($numbers) === 1 ? 'a credit note' : 'credit notes';
+
+        return new self("This invoice has {$notes}. Cancel ".Arr::join($numbers, ', ', ' and ').' first, and then cancel the invoice.');
     }
 
     public static function inProgress(): self

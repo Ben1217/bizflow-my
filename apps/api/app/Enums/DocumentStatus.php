@@ -9,6 +9,8 @@ enum DocumentStatus: string
     case Queued = 'queued';
     // It was sent without a clear answer, and a search could not tell whether LHDN has it. Only the user sends it again.
     case ReconciliationRequired = 'needs_reconciliation';
+    // An issued credit note, which the app does not send to LHDN yet. An invoice never has it.
+    case NotSent = 'not_sent';
     // LHDN has it, but has not said yet whether it is valid.
     case Submitted = 'submitted';
     case Valid = 'valid';
