@@ -118,6 +118,7 @@ function routeRecords(Company $company): array
         'product' => productIn($company)->id,
         'invoice' => $invoice->id,
         'payment' => paymentOf($invoice)->id,
+        'creditNote' => creditNoteOf(validIn($company))->id,
     ];
 }
 
@@ -139,14 +140,14 @@ function routesWithoutPermissionCheck(Company $company, array $records): array
 }
 
 test('every protected route checks permission', function () {
-    $company = Company::factory()->create();
+    $company = Company::factory()->create(COMPANY_DETAILS);
     $this->actingAs(memberOf($company));
 
     expect(routesWithoutPermissionCheck($company, routeRecords($company)))->toBe([]);
 });
 
 test('the permission check walk reaches routes with a record in the address', function () {
-    $company = Company::factory()->create();
+    $company = Company::factory()->create(COMPANY_DETAILS);
     $record = recordIn($company);
     $action = fn (Company $company, ScopedRecord $record): string => $record->id;
     Route::middleware(['api', 'auth', 'company'])->prefix(COMPANY_PREFIX)->group(function () use ($action): void {

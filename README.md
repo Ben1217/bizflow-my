@@ -142,6 +142,23 @@ These client IDs show what can go wrong with a valid invoice:
 | `cancel-refused` | A credit or debit note refers to this invoice |
 | `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
 
+## Try a credit note
+
+Issue an invoice with a product from the stock, and wait until its status is Valid.
+
+1. Choose Create credit note under Credit notes. Each line shows what is left to credit.
+2. For the product choose A quantity, and enter more than what is left. The form says so at once. Enter less, and say whether
+   the goods came back.
+3. For another line choose An amount. It is before tax, and it never changes the stock.
+4. Choose Review credit note. Nothing is saved until you choose Issue credit note. The note gets its own number, such as
+   `CN-000001`, and the status "Issued, not sent to LHDN".
+5. Go back to the invoice. Its balance is lower, or it shows Refund due when more was already paid.
+6. Open the note and choose Cancel credit note. The balance, the stock and what is left to credit go back. When its goods were
+   sold again, it is refused until there is enough stock, unless the company allows negative stock.
+
+Invoices and credit notes must have different numbers, so the app refuses the same text for `INVOICE_NUMBER_PREFIX` and
+`CREDIT_NOTE_NUMBER_PREFIX`.
+
 ## Try correcting an invoice
 
 Connect the company to MyInvois with any client ID. Save a customer with an ID and one of these TINs, which are invented. They
@@ -217,6 +234,9 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - Cancelling an invoice, at LHDN too when it is valid there, with a reason and within LHDN's 72 hours. The stock comes back
   exactly once. When LHDN gives no clear answer, the page says so, and the invoice changes only once LHDN confirms it. An
   invoice that was cancelled on LHDN's website is cancelled in the app at the next check, which the user starts with a button
+- Credit notes for a valid invoice, by quantity or by amount, with the tax of the original line. No line can be credited for more
+  than it was, also when two people do it at the same moment. They lower the balance, show when a refund is due, and return
+  goods to the stock only when the user says that they came back. They can be cancelled, and are not sent to LHDN yet
 - An email to the person who issued an invoice, or last corrected it, when LHDN finds it invalid or rejects it, when it requires
   reconciliation, and when the app stops trying: after a day, after a refused login or after a mistake in the app. It has the
   number, the status and a link, and no details of the customer or the company. There is one for each attempt and result.
@@ -225,5 +245,5 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: looking up a TIN, cancelling an invoice before LHDN has a result, credit and debit notes,
+Not built yet: looking up a TIN, cancelling an invoice before LHDN has a result, debit notes, sending credit notes to LHDN,
 a dashboard, a screen for the audit log, and login with roles.

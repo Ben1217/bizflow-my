@@ -11,17 +11,22 @@ const message = ref('')
 const hasPayments = computed(() => invoice.payments?.some(({ voided_at }) => !voided_at) ?? false)
 const isValid = computed(() => invoice.status === 'valid')
 const hasResult = computed(() => isValid.value || ['invalid', 'rejected'].includes(invoice.status))
-const canCancel = computed(() => hasResult.value && !cancellation.is_too_late && !hasPayments.value)
+const activeNotes = computed(() => invoice.credit_notes?.filter(({ status }) => status !== 'cancelled').map(({ number }) => number) ?? [])
+const canCancel = computed(() => hasResult.value && !cancellation.is_too_late && !hasPayments.value && activeNotes.value.length === 0)
 
 const explanation = computed(() => {
   if (!hasResult.value) {
     return 'This invoice cannot be cancelled yet, because LHDN may be receiving or checking it.'
   }
   if (cancellation.is_too_late) {
-    return `LHDN allowed cancelling this invoice until ${formatDateTime(cancellation.until ?? '')}. Now it needs a credit note, which this app cannot make yet.`
+    return `LHDN allowed cancelling this invoice until ${formatDateTime(cancellation.until ?? '')}. Now it needs a credit note instead.`
   }
   if (hasPayments.value) {
     return 'This invoice has payments. Void them first, and then you can cancel it.'
+  }
+  if (activeNotes.value.length > 0) {
+    const notes = activeNotes.value.length === 1 ? 'a credit note' : 'credit notes'
+    return `This invoice has ${notes}. Cancel ${activeNotes.value.join(', ')} first, and then you can cancel the invoice.`
   }
   if (!isValid.value) {
     return 'LHDN has no valid copy of this invoice, so it is cancelled only in this app.'

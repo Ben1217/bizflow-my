@@ -77,6 +77,7 @@ test('T-27: no page of the app gives back a secret or the token', function () {
     $ids = [
         '{company}' => $this->company->id, '{customer}' => $customer->id, '{product}' => $product->id,
         '{taxRate}' => $rate->id, '{invoice}' => $invoice->id,
+        '{creditNote}' => creditNoteOf($invoice)->id,
     ];
 
     $pages = array_filter(apiRoutes(), fn (array $route): bool => $route['method'] === 'GET');

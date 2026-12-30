@@ -89,7 +89,7 @@ test('a valid invoice shows in Malaysian time until when it can be cancelled', a
 
 test.each([
   ['valid', { until: null }, [], 'only for 72 hours', true],
-  ['valid', { until: UNTIL, is_too_late: true }, [], 'Now it needs a credit note, which this app cannot make yet.', false],
+  ['valid', { until: UNTIL, is_too_late: true }, [], 'Now it needs a credit note instead.', false],
   ['valid', { until: UNTIL }, [payment], 'Void them first', false],
   ['valid', { until: UNTIL }, [{ ...payment, voided_at: '2026-12-27T01:00:00.000000Z' }], 'LHDN allows cancelling this invoice until', true],
   ['invalid', {}, [], 'cancelled only in this app', true],

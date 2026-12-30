@@ -294,6 +294,8 @@ onMounted(() => {
       @updated="changed => emit('updated', changed)"
     />
 
+    <InvoiceCreditNotes :invoice="invoice" />
+
     <section v-if="invoice.notes">
       <h2>Notes</h2>
       <p class="notes">

@@ -26,11 +26,11 @@ export function useRecordRequests(noun: string) {
   }
 
   /** Shows errors that the form found itself, without a request. */
-  async function refuse(errors: FieldErrors) {
+  async function refuse(errors: FieldErrors, action?: string) {
     // RecordForm moves the focus to the wrong field when a save attempt ends, so this counts as one.
     isPending.value = true
     await nextTick()
-    showFieldErrors(errors)
+    showFieldErrors(errors, action)
     isPending.value = false
   }
 

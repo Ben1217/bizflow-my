@@ -3,28 +3,22 @@
 namespace App\Http\Resources;
 
 use App\Enums\DocumentStatus;
-use App\Enums\IdType;
 use App\Enums\PaymentStatus;
 use App\Invoicing\InvoiceTimeline;
+use App\Invoicing\LineCredit;
 use App\Invoicing\TaxSubtotal;
+use App\Models\CreditNote;
 use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\MyInvois\TinAdvice;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Arr;
 
 /**
  * @mixin SalesDocument
  */
 class InvoiceResource extends JsonResource
 {
-    // The ID number of a person is left out on purpose, because the page does not need it.
-    private const PARTY_DETAILS = [
-        'name', 'tin', 'registration_number', 'sst_number', 'phone', 'email', 'address_line_1', 'address_line_2',
-        'address_line_3', 'postcode', 'city', 'state', 'country_code',
-    ];
-
     /**
      * @return array<string, mixed>
      */
@@ -38,8 +32,8 @@ class InvoiceResource extends JsonResource
             'customer_id' => $this->customer_id,
             'customer_name' => $this->customerName(),
             // Only an issued invoice has these, as the company and the customer were when it was issued.
-            'seller' => $this->when($this->company_snapshot !== null, fn (): array => $this->party($this->company_snapshot)),
-            'buyer' => $this->when($this->customer_snapshot !== null, fn (): array => $this->party($this->customer_snapshot)),
+            'seller' => $this->when($this->company_snapshot !== null, fn (): array => PartyDetails::of($this->company_snapshot)),
+            'buyer' => $this->when($this->customer_snapshot !== null, fn (): array => PartyDetails::of($this->customer_snapshot)),
             'issue_date' => $this->issue_date?->toDateString(),
             'due_date' => $this->due_date?->toDateString(),
             'payment_terms' => $this->payment_terms,
@@ -58,6 +52,7 @@ class InvoiceResource extends JsonResource
             // Only an issued invoice can be paid, sent to LHDN and cancelled.
             ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [
                 ...$this->paymentDetails(),
+                ...$this->creditDetails(),
                 'lhdn' => $this->submission(),
                 'cancellation' => $this->cancellation(),
                 'timeline' => InvoiceTimeline::of($this->resource),
@@ -78,8 +73,28 @@ class InvoiceResource extends JsonResource
             // Nobody has to pay a cancelled invoice.
             'payment_status' => $this->when($this->status !== DocumentStatus::Cancelled, fn (): PaymentStatus => $balance->status()),
             'amount_paid' => (string) $balance->amountPaid,
+            'amount_credited' => (string) $balance->amountCredited,
             'balance' => (string) $balance->balance,
+            'refund_due' => (string) $balance->refundDue,
             'payments' => PaymentResource::collection($this->payments),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function creditDetails(): array
+    {
+        return [
+            'credit_notes' => $this->creditNotes->map(fn (CreditNote $note): array => [
+                ...$note->only(['id', 'number', 'status']),
+                'issue_date' => $note->issue_date?->toDateString(),
+                'total_payable' => $note->total_payable,
+            ])->all(),
+            // What the lines still allow, and empty when the invoice cannot have a credit note now.
+            'credit_left' => $this->resource->isCreditable()
+                ? array_map(fn (LineCredit $left): array => $left->toArray(), array_values(LineCredit::leftOn($this->resource)))
+                : [],
         ];
     }
 
@@ -105,16 +120,5 @@ class InvoiceResource extends JsonResource
     private function submission(): SubmissionResource
     {
         return new SubmissionResource($this->resource, MyInvoisConnection::query()->exists());
-    }
-
-    /**
-     * @param  array<string, mixed>|null  $snapshot
-     * @return array<string, mixed>
-     */
-    private function party(?array $snapshot): array
-    {
-        $details = Arr::only($snapshot ?? [], self::PARTY_DETAILS);
-
-        return IdType::ofSeller($snapshot ?? [])->isPersonal() ? Arr::except($details, 'registration_number') : $details;
     }
 }

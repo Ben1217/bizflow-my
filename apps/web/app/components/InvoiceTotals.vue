@@ -1,8 +1,10 @@
 <script setup lang="ts">
-const { totals, showsRounding } = defineProps<{
+const { totals, showsRounding, finalLabel = 'Total payable' } = defineProps<{
   // Empty while a line cannot be calculated yet.
   totals: Omit<InvoiceAmounts, 'lines'> | null
   showsRounding: boolean
+  // Nobody pays the total of a credit note.
+  finalLabel?: string
 }>()
 
 const rows = computed(() => [
@@ -10,7 +12,7 @@ const rows = computed(() => [
   { label: 'Tax', amount: totals?.total_tax },
   { label: 'Total including tax', amount: totals?.total_including_tax },
   ...(showsRounding ? [{ label: 'Rounding', amount: totals?.rounding }] : []),
-  { label: 'Total payable', amount: totals?.total_payable },
+  { label: finalLabel, amount: totals?.total_payable },
 ])
 </script>
 

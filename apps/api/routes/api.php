@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\CompanyController;
+use App\Http\Controllers\CreditNoteController;
 use App\Http\Controllers\CurrentUserController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
@@ -47,6 +48,10 @@ Route::middleware('auth')->group(function () {
         Route::get('invoices/{invoice}/pdf', InvoicePdfController::class);
         Route::post('invoices/{invoice}/payments', [PaymentController::class, 'store']);
         Route::post('invoices/{invoice}/payments/{payment}/void', [PaymentController::class, 'void']);
+        Route::post('invoices/{invoice}/credit-notes/preview', [CreditNoteController::class, 'preview'])->middleware('throttle:60,1,preview-credit-note');
+        Route::post('invoices/{invoice}/credit-notes', [CreditNoteController::class, 'store']);
+        Route::get('credit-notes/{creditNote}', [CreditNoteController::class, 'show']);
+        Route::post('credit-notes/{creditNote}/cancel', [CreditNoteController::class, 'cancel']);
         Route::get('stock', [StockController::class, 'index']);
 
         Route::get('myinvois-connection', [MyInvoisConnectionController::class, 'show']);

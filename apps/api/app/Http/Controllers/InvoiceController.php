@@ -45,7 +45,7 @@ class InvoiceController extends Controller
         return InvoiceListResource::collection(
             SalesDocument::query()
                 ->with(['customer', 'submissions'])
-                ->withAmountPaid()
+                ->withPaidAndCredited()
                 ->when($request->filled('status'), fn (CompanyBuilder $query) => $request->input('status') === self::NEEDS_ATTENTION
                     ? $query->tap(WaitingInvoices::needingAttention(...))
                     : $query->where('status', $request->input('status')))

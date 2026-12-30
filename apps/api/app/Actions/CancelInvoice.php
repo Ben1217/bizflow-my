@@ -89,6 +89,10 @@ class CancelInvoice
         if ($invoice->payments()->whereNull('voided_at')->exists()) {
             throw CannotCancelException::hasPayments();
         }
+        $notes = $invoice->activeCreditNotes();
+        if ($notes->isNotEmpty()) {
+            throw CannotCancelException::hasCreditNotes($notes->pluck('number')->all());
+        }
     }
 
     private function refuseUnlessPossibleAtLhdn(SalesDocument $invoice): void

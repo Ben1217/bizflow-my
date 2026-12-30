@@ -83,8 +83,7 @@ class ChangeStock
         Number $before,
         Number $after,
     ): void {
-        // A sale is given back even so, because it was taken while the product was tracked.
-        if (! $product->track_stock && $reason !== StockReason::SaleCancelled) {
+        if (! $product->track_stock && ! in_array($reason, StockReason::AFTER_A_SALE, true)) {
             throw StockChangeRefusedException::notTracked();
         }
 

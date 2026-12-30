@@ -6,24 +6,37 @@ use App\Enums\PaymentStatus;
 use BcMath\Number;
 
 /**
- * How much of an issued invoice is paid. It is worked out every time and never saved, so it always fits the payments.
+ * How much of an issued invoice is paid and credited. It is worked out every time and never saved, so it always fits the
+ * payments and credit notes.
  */
 final readonly class InvoiceBalance
 {
+    // What is left to pay, never below zero.
     public Number $balance;
 
-    public function __construct(Number $totalPayable, public Number $amountPaid)
+    // What was paid too much, never below zero.
+    public Number $refundDue;
+
+    public function __construct(Number $totalPayable, public Number $amountPaid, public Number $amountCredited)
     {
-        $this->balance = $totalPayable->sub($amountPaid);
+        $left = $totalPayable->sub($amountCredited)->sub($amountPaid);
+        $nothing = $left->sub($left);
+        $isOverpaid = $left->compare(0) < 0;
+
+        $this->balance = $isOverpaid ? $nothing : $left;
+        $this->refundDue = $isOverpaid ? $left->mul(-1) : $nothing;
     }
 
     public function status(): PaymentStatus
     {
+        $isUnpaid = $this->amountPaid->compare(0) === 0;
+
         return match (true) {
+            $this->refundDue->compare(0) > 0 => PaymentStatus::RefundDue,
+            $this->balance->compare(0) > 0 => $isUnpaid ? PaymentStatus::Unpaid : PaymentStatus::Partial,
+            $isUnpaid && $this->amountCredited->compare(0) > 0 => PaymentStatus::Credited,
             // Also an invoice of RM 0.00, because there is nothing left to pay.
-            $this->balance->compare(0) <= 0 => PaymentStatus::Paid,
-            $this->amountPaid->compare(0) === 0 => PaymentStatus::Unpaid,
-            default => PaymentStatus::Partial,
+            default => PaymentStatus::Paid,
         };
     }
 }

@@ -1,10 +1,12 @@
 <?php
 
+use App\Actions\CreateCreditNote;
 use App\Actions\IssueInvoice;
 use App\Enums\CompanyRole;
 use App\Invoicing\DraftInvoices;
 use App\Jobs\SubmitInvoice;
 use App\Models\Company;
+use App\Models\CreditNote;
 use App\Models\Customer;
 use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
@@ -251,6 +253,15 @@ function paymentOf(SalesDocument $invoice, array $attributes = []): Payment
         Company::query()->findOrFail($invoice->company_id),
         fn (): Payment => Payment::factory()->create(['sales_document_id' => $invoice->id, ...$attributes]),
     );
+}
+
+/**
+ * Issues a real credit note for RM 1.00 of the first line of a valid invoice.
+ */
+function creditNoteOf(SalesDocument $invoice): CreditNote
+{
+    return currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn (): CreditNote => app(CreateCreditNote::class)
+        ->handle($invoice, 'Damaged', [['line' => 1, 'amount' => '1.00']], (string) Str::uuid(), User::factory()->create()));
 }
 
 /**

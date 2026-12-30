@@ -14,12 +14,15 @@ const paymentKey = ref(crypto.randomUUID())
 
 // Nobody has to pay a cancelled invoice, but money that was received for it still shows.
 const isCancelled = computed(() => invoice.status === 'cancelled')
-const canRecord = computed(() => !isCancelled.value && !invoice.cancellation?.requested_at && invoice.payment_status !== 'paid')
+const canRecord = computed(() => !isCancelled.value && !invoice.cancellation?.requested_at && Number(invoice.balance) > 0)
+const isRefundDue = computed(() => !isCancelled.value && Number(invoice.refund_due ?? 0) > 0)
 
 const summary = computed(() => [
   { label: 'Payment status', value: invoice.payment_status && paymentStatusLabel(invoice.payment_status), isShown: !isCancelled.value },
+  { label: 'Amount credited', value: `RM ${formatMoney(invoice.amount_credited ?? '')}`, isShown: Number(invoice.amount_credited ?? 0) > 0 },
   { label: 'Amount paid', value: `RM ${formatMoney(invoice.amount_paid ?? '')}`, isShown: true },
   { label: 'Balance', value: `RM ${formatMoney(invoice.balance ?? '')}`, isShown: !isCancelled.value },
+  { label: 'Refund due', value: `RM ${formatMoney(invoice.refund_due ?? '')}`, isShown: isRefundDue.value },
 ].filter(({ isShown }) => isShown))
 
 function nameOf(payment: InvoicePayment) {
@@ -61,6 +64,9 @@ function onRecorded(changed: Invoice) {
         <dd>{{ value }}</dd>
       </div>
     </dl>
+    <p v-if="isRefundDue">
+      The customer paid more than is owed after the credit notes. This app does not record refunds yet.
+    </p>
     <button
       v-if="canRecord"
       type="button"

@@ -100,7 +100,9 @@ Goal: the user sees what happened without pressing a button.
 - [x] Show the time sent to LHDN on the PDF in UTC, with Malaysian time beside it. SB-16 needs both.
 - [x] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
 - [x] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
-- [ ] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
+- [x] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
+- [ ] Small fix of its own: while Redis is down, cancelling a valid invoice and checking a TIN probably still answer with an
+  error 500. Reproduce it first, and then show a clear message, as sending does.
 - [x] When LHDN answers 429 to a status check, the wait must not count as a try. Now a few of them make the next check wait up to
   an hour. Part B of Evening 23 fixed the same for sending.
 - [x] Complete T-18 (31 December) and T-29 (the web page).
@@ -130,15 +132,15 @@ Goal: fix LHDN's complaint and send the same invoice again.
 
 Goal: reduce a valid invoice without changing it.
 
-- [ ] Allow a credit note only for a valid invoice. It gets its own number series.
-- [ ] Let the user choose lines and enter a quantity or amount, with a reason.
-- [ ] Copy tax type and rate from the original line, not from today's tax rates.
-- [ ] Stop the total credit on a line from going above the original, counting every credit note that is not cancelled. Lock the
+- [x] Allow a credit note only for a valid invoice. It gets its own number series.
+- [x] Let the user choose lines and enter a quantity or amount, with a reason.
+- [x] Copy tax type and rate from the original line, not from today's tax rates.
+- [x] Stop the total credit on a line from going above the original, counting every credit note that is not cancelled. Lock the
   original invoice while checking.
-- [ ] Ask whether the goods came back. Only then return the stock.
-- [ ] Reduce the invoice's balance by the credit. If it was already paid, show "Refund due". Do not build refunds yet.
-- [ ] Show the notes on the original invoice, and link back to it.
-- [ ] Add the tests T-20, T-21 and M-10.
+- [x] Ask whether the goods came back. Only then return the stock.
+- [x] Reduce the invoice's balance by the credit. If it was already paid, show "Refund due". Do not build refunds yet.
+- [x] Show the notes on the original invoice, and link back to it.
+- [x] Add the tests T-20, T-21 and M-10.
 
 **Done when:** M-10, T-20 and T-21 pass, crediting 6 of 5 remaining units is refused, and two credit notes made at the same moment
 cannot go over the limit.

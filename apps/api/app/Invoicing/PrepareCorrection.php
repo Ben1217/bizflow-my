@@ -187,7 +187,7 @@ class PrepareCorrection
     {
         $balance = $after->balance();
 
-        return $balance->balance->compare(0) >= 0 || $after->lines->isEmpty()
+        return $balance->refundDue->compare(0) === 0 || $after->lines->isEmpty()
             ? []
             : ['lines' => "RM {$balance->amountPaid} is already paid, so the total cannot be less. Void a payment first, or change the lines."];
     }

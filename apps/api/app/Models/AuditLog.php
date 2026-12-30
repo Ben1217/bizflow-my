@@ -55,6 +55,17 @@ class AuditLog extends Model
         ])->save();
     }
 
+    public static function ofCreditNote(string $action, CreditNote $note, User $user): void
+    {
+        (new self)->forceFill([
+            'user_id' => $user->id,
+            'action' => $action,
+            'subject_type' => 'credit_note',
+            'subject_id' => $note->id,
+            'details' => ['number' => $note->number, 'invoice_id' => $note->original_document_id],
+        ])->save();
+    }
+
     public static function ofMyInvoisConnection(string $action, MyInvoisConnection $connection, User $user): void
     {
         (new self)->forceFill([
