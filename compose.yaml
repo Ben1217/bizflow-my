@@ -36,6 +36,12 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # Also for Horizon and the scheduler. Old parts go away, and with them a damaged place, which hides all later lines.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
   # Queue worker and dashboard at /horizon (restart after changing job code)
   horizon:
