@@ -10,7 +10,7 @@ use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\Models\User;
 use App\MyInvois\CannotSendException;
-use App\MyInvois\QueueUnavailableException;
+use App\MyInvois\RedisUnavailableException;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -21,7 +21,7 @@ class RequestSubmission
 {
     /**
      * @throws CannotSendException
-     * @throws QueueUnavailableException
+     * @throws RedisUnavailableException
      */
     public function handle(SalesDocument $document, User $user): SalesDocument
     {
@@ -65,7 +65,7 @@ class RequestSubmission
             // A try that was planned before would keep the watchdog waiting for it.
             $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['retry_at' => null]);
 
-            throw QueueUnavailableException::notSent();
+            throw RedisUnavailableException::notSent();
         }
     }
 }

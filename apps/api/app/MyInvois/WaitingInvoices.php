@@ -50,6 +50,14 @@ class WaitingInvoices
     }
 
     /**
+     * Whether the app stopped because of it, until the user does something.
+     */
+    public static function isForTheUser(?SubmissionProblem $problem): bool
+    {
+        return in_array($problem, self::PROBLEMS_FOR_THE_USER, true);
+    }
+
+    /**
      * Load the submissions first when there are several invoices. needingAttention() is the same rule for the database.
      */
     public static function attention(SalesDocument $invoice): ?AttentionReason

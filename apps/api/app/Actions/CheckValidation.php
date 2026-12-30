@@ -121,7 +121,7 @@ class CheckValidation
     }
 
     /**
-     * When the next check could not be queued.
+     * When Redis is down, so that LHDN could not be asked or the next check could not be queued.
      *
      * @return bool|null whether the watchdog will ask in time, or null when another worker has settled it meanwhile. If it
      *                   will not, the page no longer promises another check.
@@ -129,26 +129,24 @@ class CheckValidation
     public function leaveToWatchdog(string $invoiceId): ?bool
     {
         $submission = $this->accepted($invoiceId);
-        $planned = $submission?->retry_at;
-        if ($submission === null || $planned === null) {
+        if ($submission === null) {
             return null;
         }
 
-        $isInTime = false;
-        $isWaiting = $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, $planned, &$isInTime): void {
-            $isInTime = WaitingInvoices::deadline($invoice)?->isAfter($planned->copy()->addMinutes(WaitingInvoices::MINUTES_UNTIL_RESUMED)) === true;
-            if (! $isInTime) {
-                $submission->forceFill(['retry_at' => null])->save();
-
-                return;
+        $goesOn = false;
+        $isWaiting = $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, &$goesOn): void {
+            $planned = $submission->retry_at?->isFuture() ? $submission->retry_at : now();
+            $goesOn = ! WaitingInvoices::isForTheUser($submission->problem)
+                && WaitingInvoices::deadline($invoice)?->isAfter($planned->copy()->addMinutes(WaitingInvoices::MINUTES_UNTIL_RESUMED)) === true;
+            $submission->forceFill(['retry_at' => $goesOn ? $planned : null])->save();
+            if ($goesOn) {
+                // It would otherwise leave an invoice alone that it started within the last hour. For the user nothing has changed.
+                $invoice->timestamps = false;
+                $invoice->forceFill(['resumed_at' => null])->save();
             }
-
-            // It would otherwise leave an invoice alone that it started within the last hour. For the user nothing has changed.
-            $invoice->timestamps = false;
-            $invoice->forceFill(['resumed_at' => null])->save();
         });
 
-        return $isWaiting ? $isInTime : null;
+        return $isWaiting ? $goesOn : null;
     }
 
     /**

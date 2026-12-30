@@ -8,8 +8,8 @@ use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\MyInvois\CannotCancelException;
 use App\MyInvois\CannotSendException;
-use App\MyInvois\QueueUnavailableException;
-use Throwable;
+use App\MyInvois\RedisUnavailableException;
+use RedisException;
 
 /**
  * Asks LHDN for the result at once, because the user wants to know it. Without one the app goes on asking by itself. A
@@ -25,7 +25,7 @@ class RequestValidation
     /**
      * @throws CannotSendException
      * @throws CannotCancelException
-     * @throws QueueUnavailableException
+     * @throws RedisUnavailableException
      */
     public function handle(SalesDocument $invoice): SalesDocument
     {
@@ -34,35 +34,43 @@ class RequestValidation
                 throw CannotSendException::notConnected();
             }
 
-            $delay = $this->checkValidation->handle($invoice->id);
-            if ($delay !== null) {
-                $this->queueNextCheck($invoice, $delay);
-            }
+            $this->askForResult($invoice);
         } elseif ($invoice->status === DocumentStatus::Valid) {
-            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked();
-            if (! $isCancelled) {
-                $this->settleCancellation->forgetOldRequest($invoice->id);
-            }
+            $this->askWhetherCancelled($invoice);
         }
 
         return $invoice->refresh()->load(SalesDocument::SHOWN_RELATIONS);
     }
 
-    /**
-     * LHDN was asked by now, so when this fails only the next check is missing.
-     */
-    private function queueNextCheck(SalesDocument $invoice, int $delay): void
+    private function askForResult(SalesDocument $invoice): void
     {
         try {
-            FetchValidationResult::dispatch($invoice->company_id, $invoice->id)->delay($delay);
-        } catch (Throwable $exception) {
+            $delay = $this->checkValidation->handle($invoice->id);
+            if ($delay !== null) {
+                FetchValidationResult::dispatch($invoice->company_id, $invoice->id)->delay($delay);
+            }
+        } catch (RedisException $exception) {
             report($exception);
 
             match ($this->checkValidation->leaveToWatchdog($invoice->id)) {
-                true => throw QueueUnavailableException::checkedLater(),
-                false => throw QueueUnavailableException::notCheckedAgain(),
+                true => throw RedisUnavailableException::checkedLater(),
+                false => throw RedisUnavailableException::notCheckedAgain(),
                 null => null,
             };
+        }
+    }
+
+    private function askWhetherCancelled(SalesDocument $invoice): void
+    {
+        try {
+            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked();
+        } catch (RedisException $exception) {
+            report($exception);
+
+            throw RedisUnavailableException::validNotChecked();
+        }
+        if (! $isCancelled) {
+            $this->settleCancellation->forgetOldRequest($invoice->id);
         }
     }
 }
