@@ -105,15 +105,15 @@ async function send() {
     await show(data, data.status === 'queued' ? 'The invoice is being sent. This page shows the result by itself.' : '')
   }
   else if (isDelayed.value) {
+    emit('sent')
     await showDelayed()
   }
 }
 
-/** The invoice is saved as waiting, so the page shows that below the message. */
+/** The server saved a part, so the page shows how the invoice stands now, below the message. */
 async function showDelayed() {
   try {
     const { data } = await $fetch<{ data: Invoice }>(invoiceUrl)
-    emit('sent')
     await show(data, '')
   }
   catch {
@@ -128,6 +128,9 @@ async function askLhdn() {
     const { data } = response.body
     const sameText = data.status === 'valid' ? 'LHDN still says that this invoice is valid.' : 'There is no result yet.'
     await show(data, data.status === invoice.status ? sameText : 'The status has changed.')
+  }
+  else if (isDelayed.value) {
+    await showDelayed()
   }
 }
 

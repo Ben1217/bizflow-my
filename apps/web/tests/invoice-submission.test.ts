@@ -322,3 +322,17 @@ test('the message stays when the invoice cannot be loaded again either', async (
   expect(section(page).get('[role="alert"]').text()).toBe(queueDown)
   expect(buttons(page)[0]!.attributes('disabled')).toBeUndefined()
 })
+
+test('when the next check cannot be planned, the message of the server stays and the invoice is loaded again', async () => {
+  const late = 'LHDN has this invoice, but there is no final result yet. The app asks again by itself, but later than planned.'
+  const page = await openPage(submitted)
+  handlers.check.mockImplementation(failWith(503, { message: late }))
+  handlers.show.mockReturnValue({ data: submittedWith({ retry_at: '2026-12-27T02:10:00.000000Z' }) })
+
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).text()).toContain('The app asks again by itself at'))
+
+  expect(section(page).get('[role="alert"]').text()).toBe(late)
+  expect(section(page).text()).toContain('LHDN received this invoice on')
+  expect(names(page)).toEqual(['Check with LHDN'])
+})

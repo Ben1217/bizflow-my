@@ -62,7 +62,10 @@ class RequestSubmission
         } catch (Throwable $exception) {
             report($exception);
 
-            throw new QueueUnavailableException;
+            // A try that was planned before would keep the watchdog waiting for it.
+            $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['retry_at' => null]);
+
+            throw QueueUnavailableException::notSent();
         }
     }
 }

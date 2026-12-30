@@ -22,6 +22,9 @@ class WaitingInvoices
     // How late a job may be before it counts as lost.
     private const MINUTES_OF_GRACE = 5;
 
+    // The longest that a lost job waits for the watchdog: the grace, and the five minutes between two runs in routes/console.php.
+    public const MINUTES_UNTIL_RESUMED = self::MINUTES_OF_GRACE + 5;
+
     // A job that was started again gets this long before the next one.
     private const MINUTES_BETWEEN_STARTS = 60;
 

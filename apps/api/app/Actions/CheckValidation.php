@@ -121,6 +121,37 @@ class CheckValidation
     }
 
     /**
+     * When the next check could not be queued.
+     *
+     * @return bool|null whether the watchdog will ask in time, or null when another worker has settled it meanwhile. If it
+     *                   will not, the page no longer promises another check.
+     */
+    public function leaveToWatchdog(string $invoiceId): ?bool
+    {
+        $submission = $this->accepted($invoiceId);
+        $planned = $submission?->retry_at;
+        if ($submission === null || $planned === null) {
+            return null;
+        }
+
+        $isInTime = false;
+        $isWaiting = $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, $planned, &$isInTime): void {
+            $isInTime = WaitingInvoices::deadline($invoice)?->isAfter($planned->copy()->addMinutes(WaitingInvoices::MINUTES_UNTIL_RESUMED)) === true;
+            if (! $isInTime) {
+                $submission->forceFill(['retry_at' => null])->save();
+
+                return;
+            }
+
+            // It would otherwise leave an invoice alone that it started within the last hour. For the user nothing has changed.
+            $invoice->timestamps = false;
+            $invoice->forceFill(['resumed_at' => null])->save();
+        });
+
+        return $isWaiting ? $isInTime : null;
+    }
+
+    /**
      * The newest one, because LHDN also keeps the document from before a correction.
      */
     private function accepted(string $invoiceId): ?MyInvoisSubmission
