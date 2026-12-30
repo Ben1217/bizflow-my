@@ -145,7 +145,7 @@ class DocumentService
         $details = $this->details($token, $documentUuid);
 
         return $details->kind === ValidationKind::Unknown
-            ? new Validation(ValidationKind::InvalidWithoutReasons, retryAfter: $details->retryAfter)
+            ? new Validation(ValidationKind::InvalidWithoutReasons, retryAfter: $details->retryAfter, isBusy: $details->isBusy)
             : $details;
     }
 
@@ -219,6 +219,7 @@ class DocumentService
         return match (true) {
             $response->successful() => $response,
             $response->status() === 401 => new Validation(ValidationKind::TokenRefused),
+            $response->status() === 429 => new Validation(ValidationKind::Unknown, retryAfter: BusyWait::seconds($response), isBusy: true),
             default => new Validation(ValidationKind::Unknown, retryAfter: $this->retryAfter($response)),
         };
     }

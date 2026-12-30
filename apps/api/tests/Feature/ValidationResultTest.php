@@ -200,6 +200,90 @@ test('waits as long as LHDN asks', function () {
     ($this->work)()->assertReleased(400);
 });
 
+test('T-12: a wait that LHDN asks for during a check does not count as a try', function (array $headers, int $wait) {
+    $busy = fn () => Http::response('', 429, $headers);
+    $answers = [...array_fill(0, 7, $busy), ...array_fill(0, 3, $this->inProgress)];
+    $this->result = function () use (&$answers) {
+        return array_shift($answers)();
+    };
+
+    // Seven waits, and then the first delays, as if there had been none.
+    foreach ([...array_fill(0, 7, $wait), 5, 10, 30] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        expect(($this->shown)()['retry_at'])->toBe(now()->addSeconds($delay)->toJSON());
+        $this->travel($delay)->seconds();
+    }
+})->with([
+    'as long as LHDN says' => [['Retry-After' => '120'], 120],
+    'a minute at the earliest' => [['Retry-After' => '5'], 60],
+    'a minute when it says nothing' => [[], 60],
+]);
+
+test('T-12: a busy answer about the reasons of an invalid invoice does not count as a try', function () {
+    $this->result = ($this->answer)(['uuid' => 'DOCUMENT1', 'status' => 'Invalid'], 'invalid');
+    $answers = [429, 429, 429, 500, 500];
+    $this->reasons = function () use (&$answers) {
+        return Http::response('', array_shift($answers));
+    };
+
+    foreach ([60, 60, 60, 5, 10] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        expect(($this->shown)()['problem'])->toBe('reasons_missing');
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a login that LHDN is too busy for does not count as a try of the check', function () {
+    $this->travel(2)->hours();
+    $logins = [429, 429, 429, 503, 503];
+    $this->login = function () use (&$logins) {
+        return Http::response('', array_shift($logins));
+    };
+
+    foreach ([60, 60, 60, 5, 10] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a check that the user asks for starts with the first delay again', function () {
+    $this->result = fn () => Http::response('', 429);
+    ($this->work)()->assertReleased(60);
+    Queue::fake();
+    ($this->check)()->assertOk()->assertJsonPath('data.lhdn.retry_at', now()->addSeconds(60)->toJSON());
+    Queue::assertPushed(FetchValidationResult::class, fn (FetchValidationResult $job): bool => $job->delay === 60);
+
+    $this->travel(60)->seconds();
+    $this->result = $this->inProgress;
+    foreach ([5, 10] as $index => $delay) {
+        ($this->work)($index + 1)->assertReleased($delay);
+        $this->travel($delay)->seconds();
+    }
+});
+
+test('T-12: a real worker stops checking after a day, also when LHDN only ever asks to wait', function () {
+    $this->result = fn () => Http::response('', 429, ['Retry-After' => '36000']);
+    FetchValidationResult::dispatch($this->company->id, $this->invoice->id)->onConnection('database');
+    $start = now()->toImmutable();
+    $work = fn () => $this->artisan('queue:work', ['connection' => 'database', '--once' => true, '--sleep' => 0])->assertSuccessful();
+    foreach (range(1, 2) as $turn) {
+        $work();
+        $this->travel(10)->hours();
+    }
+
+    // Four hours are left, so the job only comes back to end.
+    $work();
+    expect(($this->shown)()['retry_at'])->toBe($start->addDay()->addSecond()->toJSON());
+    $this->travelTo($start->addDay()->addSecond());
+    $work();
+
+    $this->assertDatabaseCount('jobs', 0);
+    $this->assertDatabaseCount('failed_jobs', 1);
+    expect(($this->asked)(RESULT_URL))->toBe(3)
+        ->and(($this->status)())->toBe('submitted')
+        ->and(($this->shown)())->toMatchArray(['problem' => 'unavailable', 'retry_at' => null]);
+});
+
 test('keeps no time of validation that cannot be right', function (mixed $time) {
     $this->result = ($this->answer)([...VALID, 'dateTimeValidated' => $time], 'valid');
 

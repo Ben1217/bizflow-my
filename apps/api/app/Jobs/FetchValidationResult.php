@@ -28,7 +28,7 @@ class FetchValidationResult implements ShouldQueue
     {
         $delay = $currentCompany->runFor(
             Company::query()->findOrFail($this->companyId),
-            fn (): ?int => $checkValidation->handleWhenDue($this->invoiceId, $this->attempts()),
+            fn (): ?int => $checkValidation->handleWhenDue($this->invoiceId, $this->attempts(), $this->job?->retryUntil()),
         );
 
         if ($delay !== null) {

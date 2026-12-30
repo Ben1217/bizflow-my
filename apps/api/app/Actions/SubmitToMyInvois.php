@@ -13,11 +13,11 @@ use App\Models\SalesDocument;
 use App\MyInvois\AccessTokens;
 use App\MyInvois\Answer;
 use App\MyInvois\AnswerKind;
+use App\MyInvois\BusyWaits;
 use App\MyInvois\DocumentService;
 use App\MyInvois\InvoiceDocument;
 use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -71,7 +71,7 @@ class SubmitToMyInvois
         }
         if ($attempt === 1) {
             // A new job, so the waits of an earlier one no longer matter.
-            Cache::forget($this->waitsKey($invoiceId));
+            BusyWaits::whileSending($invoiceId)->forget();
         }
 
         $isReconciling = $submission->sent_at !== null;
@@ -281,24 +281,10 @@ class SubmitToMyInvois
      */
     private function waitWhileBusy(MyInvoisSubmission $submission, int $seconds, ?int $deadline): int
     {
-        // Just past the deadline the job only ends, so LHDN is never asked before the wait is over.
-        $delay = $deadline === null ? $seconds : max(0, min($seconds, $deadline - now()->getTimestamp() + 1));
+        $delay = BusyWaits::whileSending($submission->sales_document_id)->add($seconds, $deadline);
         $this->release($submission, SubmissionProblem::Unavailable, $delay);
-        // The queue counts every run of the job, so these are counted apart. Without them the delays are only longer.
-        $key = $this->waitsKey($submission->sales_document_id);
-        Cache::put($key, $this->waits($submission) + 1, now()->addDay()->addSeconds($delay));
 
         return $delay;
-    }
-
-    private function waits(MyInvoisSubmission $submission): int
-    {
-        return (int) Cache::get($this->waitsKey($submission->sales_document_id), 0);
-    }
-
-    private function waitsKey(string $invoiceId): string
-    {
-        return "myinvois:waits:{$invoiceId}";
     }
 
     private function close(MyInvoisSubmission $submission, SubmissionStatus $status, DocumentStatus $invoiceStatus, Answer $answer): void
@@ -327,7 +313,7 @@ class SubmitToMyInvois
 
     private function tryLater(MyInvoisSubmission $submission, int $attempt, int $atLeast = 0): int
     {
-        $failures = max(1, $attempt - $this->waits($submission));
+        $failures = BusyWaits::whileSending($submission->sales_document_id)->triesIn($attempt);
         $delay = max(self::RETRY_DELAYS[min($failures, count(self::RETRY_DELAYS)) - 1], $atLeast);
         $this->release($submission, SubmissionProblem::Unavailable, $delay);
 

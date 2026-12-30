@@ -20,5 +20,7 @@ readonly class Validation
         public int $retryAfter = 0,
         public ?CarbonInterface $cancelledAt = null,
         public ?string $cancelReason = null,
+        // Whether LHDN gets too many requests now. That is no failure, and retryAfter says how long to wait.
+        public bool $isBusy = false,
     ) {}
 }
