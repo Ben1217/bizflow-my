@@ -289,3 +289,50 @@ test('says so when the status could not be loaded', async () => {
 
   await vi.waitFor(() => expect(section(page).get('[role="alert"]').text()).toContain('could not be loaded'))
 })
+
+const queueDown = 'The app cannot send this invoice right now. It is saved and waiting. You can also try again now.'
+
+test('when the app cannot send now, the message of the server stays and the invoice is loaded again', async () => {
+  const page = await openPage(invoiceWith('rejected', { errors: [{ code: null, message: 'Wrong buyer' }] }))
+  handlers.send.mockImplementation(failWith(503, { message: queueDown }))
+  handlers.show.mockReturnValue({ data: invoiceWith('queued') })
+
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).text()).toContain('LHDN has not received this invoice yet.'))
+
+  expect(section(page).get('[role="alert"]').text()).toBe(queueDown)
+  expect(section(page).text()).not.toContain('Wrong buyer')
+  expect(document.activeElement?.id).toBe('lhdn-heading')
+
+  handlers.send.mockReset().mockReturnValue({ data: invoiceWith('queued') })
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).get('[role="status"]').text()).toContain('The invoice is being sent.'))
+  expect(section(page).find('[role="alert"]').exists()).toBe(false)
+})
+
+test('the message stays when the invoice cannot be loaded again either', async () => {
+  const page = await openPage(invoiceWith('queued'))
+  handlers.send.mockImplementation(failWith(503, { message: queueDown }))
+  handlers.show.mockReset().mockImplementation(failWith(500, {}))
+
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(handlers.show).toHaveBeenCalled())
+  await flushPromises()
+
+  expect(section(page).get('[role="alert"]').text()).toBe(queueDown)
+  expect(buttons(page)[0]!.attributes('disabled')).toBeUndefined()
+})
+
+test('when the next check cannot be planned, the message of the server stays and the invoice is loaded again', async () => {
+  const late = 'LHDN has this invoice, but there is no final result yet. The app asks again by itself, but later than planned.'
+  const page = await openPage(submitted)
+  handlers.check.mockImplementation(failWith(503, { message: late }))
+  handlers.show.mockReturnValue({ data: submittedWith({ retry_at: '2026-12-27T02:10:00.000000Z' }) })
+
+  await buttons(page)[0]!.trigger('click')
+  await vi.waitFor(() => expect(section(page).text()).toContain('The app asks again by itself at'))
+
+  expect(section(page).get('[role="alert"]').text()).toBe(late)
+  expect(section(page).text()).toContain('LHDN received this invoice on')
+  expect(names(page)).toEqual(['Check with LHDN'])
+})

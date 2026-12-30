@@ -20,9 +20,19 @@ if ($isLogin) {
 } elseif ($isCancel) {
     echo json_encode(['status' => 'Cancelled']);
 } elseif ($isCheck) {
-    $submissionUid = basename((string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH));
+    $path = (string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH);
+    if (str_ends_with($path, '/details')) {
+        // The reasons, which the app only asks for when a document is invalid.
+        echo json_encode(['uuid' => basename(dirname($path)), 'status' => 'Invalid']);
+        exit;
+    }
+    $submissionUid = basename($path);
     // A test chooses the result with the ID.
-    $status = str_starts_with($submissionUid, 'CANCELLED') ? 'Cancelled' : 'Valid';
+    $status = match (true) {
+        str_starts_with($submissionUid, 'CANCELLED') => 'Cancelled',
+        str_starts_with($submissionUid, 'INVALID') => 'Invalid',
+        default => 'Valid',
+    };
     echo json_encode(['overallStatus' => 'valid', 'documentSummary' => [['uuid' => "DOCUMENT-{$submissionUid}", 'status' => $status]]]);
 } else {
     $documents = json_decode((string) file_get_contents('php://input'), true)['documents'];

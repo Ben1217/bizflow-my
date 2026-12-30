@@ -10,7 +10,9 @@ use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\Models\User;
 use App\MyInvois\CannotSendException;
+use App\MyInvois\RedisUnavailableException;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Sends an invoice when the user asks for it, because it was rejected or the app has not sent it by itself.
@@ -19,6 +21,7 @@ class RequestSubmission
 {
     /**
      * @throws CannotSendException
+     * @throws RedisUnavailableException
      */
     public function handle(SalesDocument $document, User $user): SalesDocument
     {
@@ -41,11 +44,28 @@ class RequestSubmission
             $invoice->forceFill(['status' => DocumentStatus::Queued, 'queued_at' => now(), 'resumed_at' => null])->save();
             $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['problem' => null]);
             AuditLog::ofInvoice('send_requested', $invoice, $user);
-            SubmitInvoice::dispatch($invoice->company_id, $invoice->id)->afterCommit();
+            DB::afterCommit(fn () => $this->queue($invoice));
 
             return $invoice;
         });
 
         return $invoice->load(SalesDocument::SHOWN_RELATIONS);
+    }
+
+    /**
+     * By now the invoice is saved, so when this fails the user only has to wait or to try again.
+     */
+    private function queue(SalesDocument $invoice): void
+    {
+        try {
+            SubmitInvoice::dispatch($invoice->company_id, $invoice->id);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            // A try that was planned before would keep the watchdog waiting for it.
+            $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['retry_at' => null]);
+
+            throw RedisUnavailableException::notSent();
+        }
     }
 }

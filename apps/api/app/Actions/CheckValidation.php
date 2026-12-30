@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Enums\DocumentStatus;
+use App\Enums\InvoiceAlert;
 use App\Enums\SubmissionProblem;
 use App\Enums\SubmissionStatus;
 use App\Models\AuditLog;
@@ -10,11 +11,13 @@ use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
 use App\Models\SalesDocument;
 use App\MyInvois\AccessTokens;
+use App\MyInvois\BusyWaits;
 use App\MyInvois\DocumentService;
 use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
 use App\MyInvois\Validation;
 use App\MyInvois\ValidationKind;
+use App\MyInvois\WaitingInvoices;
 use Closure;
 use Illuminate\Support\Facades\DB;
 
@@ -28,7 +31,8 @@ class CheckValidation
     private const ATTEMPTS = 3;
 
     /**
-     * How long to wait before each check. The last one repeats. LHDN asks for at least 3 to 5 seconds.
+     * How long to wait before each check. The last one repeats. LHDN asks for at least 3 to 5 seconds. Too many requests do
+     * not count as a check.
      */
     public const DELAYS = [5, 10, 30, 60, 300, 900, 1800, 3600];
 
@@ -36,23 +40,25 @@ class CheckValidation
         private readonly AccessTokens $accessTokens,
         private readonly DocumentService $documentService,
         private readonly FinishCancellation $finishCancellation,
+        private readonly NotifyIssuer $notifyIssuer,
     ) {}
 
     /**
      * For jobs. When the user asked meanwhile, a newer job goes on and this one ends.
      */
-    public function handleWhenDue(string $invoiceId, int $attempt): ?int
+    public function handleWhenDue(string $invoiceId, int $attempt, ?int $deadline = null): ?int
     {
         $submission = $this->accepted($invoiceId);
 
-        return $submission?->retry_at?->isFuture() ? null : $this->handle($invoiceId, $attempt);
+        return $submission?->retry_at?->isFuture() ? null : $this->handle($invoiceId, $attempt, $deadline);
     }
 
     /**
      * @param  int  $attempt  how often this was tried in a row, starting with 1
+     * @param  int|null  $deadline  the timestamp after which the job ends, if it has one
      * @return int|null in how many seconds to ask again, or null when there is nothing more to do
      */
-    public function handle(string $invoiceId, int $attempt = 1): ?int
+    public function handle(string $invoiceId, int $attempt = 1, ?int $deadline = null): ?int
     {
         $invoice = SalesDocument::query()->findOrFail($invoiceId);
         $submission = $this->accepted($invoiceId);
@@ -64,18 +70,28 @@ class CheckValidation
         if ($connection === null) {
             return $this->stop($submission, problem: null);
         }
+        if ($attempt === 1) {
+            BusyWaits::whileChecking($invoiceId)->forget();
+        }
 
         try {
             $token = $this->accessTokens->of($connection);
         } catch (LoginRefusedException) {
-            return $this->stop($submission, SubmissionProblem::LoginRefused);
-        } catch (MyInvoisUnavailableException) {
-            return $this->askLater($submission, SubmissionProblem::Unavailable, $attempt);
+            return $this->stop($submission, SubmissionProblem::LoginRefused, InvoiceAlert::LoginRefused);
+        } catch (MyInvoisUnavailableException $exception) {
+            return $exception->busyFor === null
+                ? $this->askLater($submission, SubmissionProblem::Unavailable, $attempt)
+                : $this->waitWhileBusy($submission, SubmissionProblem::Unavailable, $exception->busyFor, $deadline);
         }
 
         $validation = $this->documentService->validation($token, $submission->submission_uid, (string) $submission->document_uuid);
         if ($validation->kind === ValidationKind::TokenRefused) {
             $this->accessTokens->forget($connection);
+        }
+        if ($validation->isBusy) {
+            $problem = $validation->kind === ValidationKind::InvalidWithoutReasons ? SubmissionProblem::ReasonsMissing : SubmissionProblem::Unavailable;
+
+            return $this->waitWhileBusy($submission, $problem, $validation->retryAfter, $deadline);
         }
 
         return match ($validation->kind) {
@@ -98,8 +114,39 @@ class CheckValidation
         $submission = $this->accepted($invoiceId);
         // A newer job may still go on.
         if ($submission !== null && ! $submission->retry_at?->isFuture()) {
-            $this->stop($submission, $isMistake ? SubmissionProblem::Unexpected : $submission->problem);
+            $isMistake
+                ? $this->stop($submission, SubmissionProblem::Unexpected, InvoiceAlert::Unexpected)
+                : $this->stop($submission, $submission->problem, InvoiceAlert::TimedOut);
         }
+    }
+
+    /**
+     * When Redis is down, so that LHDN could not be asked or the next check could not be queued.
+     *
+     * @return bool|null whether the watchdog will ask in time, or null when another worker has settled it meanwhile. If it
+     *                   will not, the page no longer promises another check.
+     */
+    public function leaveToWatchdog(string $invoiceId): ?bool
+    {
+        $submission = $this->accepted($invoiceId);
+        if ($submission === null) {
+            return null;
+        }
+
+        $goesOn = false;
+        $isWaiting = $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, &$goesOn): void {
+            $planned = $submission->retry_at?->isFuture() ? $submission->retry_at : now();
+            $goesOn = ! WaitingInvoices::isForTheUser($submission->problem)
+                && WaitingInvoices::deadline($invoice)?->isAfter($planned->copy()->addMinutes(WaitingInvoices::MINUTES_UNTIL_RESUMED)) === true;
+            $submission->forceFill(['retry_at' => $goesOn ? $planned : null])->save();
+            if ($goesOn) {
+                // It would otherwise leave an invoice alone that it started within the last hour. For the user nothing has changed.
+                $invoice->timestamps = false;
+                $invoice->forceFill(['resumed_at' => null])->save();
+            }
+        });
+
+        return $isWaiting ? $goesOn : null;
     }
 
     /**
@@ -126,6 +173,9 @@ class CheckValidation
             ])->save();
             $invoice->forceFill(['status' => $status])->save();
             AuditLog::ofInvoice($status->value, $invoice, user: null);
+            if ($status === DocumentStatus::Invalid) {
+                $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Invalid);
+            }
         });
 
         return null;
@@ -146,16 +196,35 @@ class CheckValidation
         return null;
     }
 
-    private function stop(MyInvoisSubmission $submission, ?SubmissionProblem $problem): null
+    /**
+     * @param  InvoiceAlert|null  $alert  what to tell the user, or null when they stopped it themselves
+     */
+    private function stop(MyInvoisSubmission $submission, ?SubmissionProblem $problem, ?InvoiceAlert $alert = null): null
     {
-        $this->whileSubmitted($submission, fn () => $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save());
+        $this->whileSubmitted($submission, function (SalesDocument $invoice) use ($submission, $problem, $alert): void {
+            $submission->forceFill(['problem' => $problem, 'retry_at' => null])->save();
+            if ($alert !== null && ($alert !== InvoiceAlert::TimedOut || WaitingInvoices::hasEnded($invoice))) {
+                $this->notifyIssuer->handle($invoice->id, $alert);
+            }
+        });
 
         return null;
     }
 
     private function askLater(MyInvoisSubmission $submission, ?SubmissionProblem $problem, int $attempt, int $atLeast = 0): ?int
     {
-        $delay = max(self::DELAYS[min($attempt, count(self::DELAYS)) - 1], $atLeast);
+        $tries = BusyWaits::whileChecking($submission->sales_document_id)->triesIn($attempt);
+
+        return $this->askIn(max(self::DELAYS[min($tries, count(self::DELAYS)) - 1], $atLeast), $submission, $problem);
+    }
+
+    private function waitWhileBusy(MyInvoisSubmission $submission, SubmissionProblem $problem, int $seconds, ?int $deadline): ?int
+    {
+        return $this->askIn(BusyWaits::whileChecking($submission->sales_document_id)->add($seconds, $deadline), $submission, $problem);
+    }
+
+    private function askIn(int $delay, MyInvoisSubmission $submission, ?SubmissionProblem $problem): ?int
+    {
         $isWaiting = $this->whileSubmitted($submission, fn () => $submission->forceFill([
             'problem' => $problem, 'retry_at' => now()->addSeconds($delay),
         ])->save());

@@ -28,12 +28,20 @@ services:
       MYINVOIS_API_URL: http://fake-myinvois:8000
       # The browser opens this one, so it is the port on this computer.
       MYINVOIS_PORTAL_URL: http://localhost:8090
+      # The second name of the redis service below
+      REDIS_HOST: redis.internal
     depends_on:
       mysql:
         condition: service_healthy
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # Also for Horizon and the scheduler. Old parts go away, and with them a damaged place, which hides all later lines.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
   # Queue worker and dashboard at /horizon (restart after changing job code)
   horizon:
@@ -123,6 +131,12 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
+    # While this container is stopped, Docker asks the name server of the computer for its name. For a name without a dot
+    # that takes seconds, and every request that needs Redis would wait for it.
+    networks:
+      default:
+        aliases:
+          - redis.internal
     volumes:
       - redis_data:/data
     healthcheck:

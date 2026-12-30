@@ -8,6 +8,8 @@ use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
 use App\MyInvois\CannotCancelException;
 use App\MyInvois\CannotSendException;
+use App\MyInvois\RedisUnavailableException;
+use RedisException;
 
 /**
  * Asks LHDN for the result at once, because the user wants to know it. Without one the app goes on asking by itself. A
@@ -23,6 +25,7 @@ class RequestValidation
     /**
      * @throws CannotSendException
      * @throws CannotCancelException
+     * @throws RedisUnavailableException
      */
     public function handle(SalesDocument $invoice): SalesDocument
     {
@@ -31,17 +34,43 @@ class RequestValidation
                 throw CannotSendException::notConnected();
             }
 
+            $this->askForResult($invoice);
+        } elseif ($invoice->status === DocumentStatus::Valid) {
+            $this->askWhetherCancelled($invoice);
+        }
+
+        return $invoice->refresh()->load(SalesDocument::SHOWN_RELATIONS);
+    }
+
+    private function askForResult(SalesDocument $invoice): void
+    {
+        try {
             $delay = $this->checkValidation->handle($invoice->id);
             if ($delay !== null) {
                 FetchValidationResult::dispatch($invoice->company_id, $invoice->id)->delay($delay);
             }
-        } elseif ($invoice->status === DocumentStatus::Valid) {
-            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked();
-            if (! $isCancelled) {
-                $this->settleCancellation->forgetOldRequest($invoice->id);
-            }
-        }
+        } catch (RedisException $exception) {
+            report($exception);
 
-        return $invoice->refresh()->load(SalesDocument::SHOWN_RELATIONS);
+            match ($this->checkValidation->leaveToWatchdog($invoice->id)) {
+                true => throw RedisUnavailableException::checkedLater(),
+                false => throw RedisUnavailableException::notCheckedAgain(),
+                null => null,
+            };
+        }
+    }
+
+    private function askWhetherCancelled(SalesDocument $invoice): void
+    {
+        try {
+            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked();
+        } catch (RedisException $exception) {
+            report($exception);
+
+            throw RedisUnavailableException::validNotChecked();
+        }
+        if (! $isCancelled) {
+            $this->settleCancellation->forgetOldRequest($invoice->id);
+        }
     }
 }

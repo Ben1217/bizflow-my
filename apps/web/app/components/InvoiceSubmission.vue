@@ -6,7 +6,7 @@ const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
 
 const paths = useCompanyPaths()
 const invoiceUrl = `${paths.api}/invoices/${encodeURIComponent(invoice.id)}`
-const { requestError, isPending, request } = useRecordRequests('invoice')
+const { requestError, isPending, isDelayed, request } = useRecordRequests('invoice')
 const heading = useTemplateRef('heading')
 const message = ref('')
 const isChecking = ref(false)
@@ -104,6 +104,21 @@ async function send() {
     emit('sent')
     await show(data, data.status === 'queued' ? 'The invoice is being sent. This page shows the result by itself.' : '')
   }
+  else if (isDelayed.value) {
+    emit('sent')
+    await showDelayed()
+  }
+}
+
+/** The server saved a part, so the page shows how the invoice stands now, below the message. */
+async function showDelayed() {
+  try {
+    const { data } = await $fetch<{ data: Invoice }>(invoiceUrl)
+    await show(data, '')
+  }
+  catch {
+    // The message already says what the user can do.
+  }
 }
 
 async function askLhdn() {
@@ -113,6 +128,9 @@ async function askLhdn() {
     const { data } = response.body
     const sameText = data.status === 'valid' ? 'LHDN still says that this invoice is valid.' : 'There is no result yet.'
     await show(data, data.status === invoice.status ? sameText : 'The status has changed.')
+  }
+  else if (isDelayed.value) {
+    await showDelayed()
   }
 }
 

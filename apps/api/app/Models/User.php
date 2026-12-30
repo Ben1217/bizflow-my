@@ -33,6 +33,11 @@ class User extends Authenticatable
             ->orderBy('company_members.id');
     }
 
+    public function belongsToCompany(Company $company): bool
+    {
+        return $this->companies()->whereKey($company->id)->exists();
+    }
+
     /**
      * Get the attributes that should be cast.
      *

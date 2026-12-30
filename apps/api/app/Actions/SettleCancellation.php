@@ -14,6 +14,7 @@ use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
 use App\MyInvois\ValidationKind;
 use Illuminate\Support\Facades\DB;
+use RedisException;
 
 /**
  * Finds out whether a valid invoice is cancelled at LHDN: after an unclear answer, or because somebody did it on LHDN's
@@ -32,6 +33,7 @@ class SettleCancellation
      * @return bool|null whether it is cancelled, or null when LHDN gave no clear answer
      *
      * @throws CannotCancelException
+     * @throws RedisException while Redis is down, because it has the login token
      */
     public function handle(SalesDocument $invoice, ?User $user = null): ?bool
     {
