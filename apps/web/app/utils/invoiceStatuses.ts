@@ -12,6 +12,11 @@ export const invoiceStatuses: { value: InvoiceStatus, label: string }[] = [
   { value: 'cancelled', label: 'Cancelled' },
 ]
 
+/** Only what LHDN refused, the same as in DocumentStatus.php. */
+export function isCorrectable(status: InvoiceStatus) {
+  return status === 'invalid' || status === 'rejected'
+}
+
 export function invoiceStatusLabel(status: InvoiceStatus): string | undefined {
   return invoiceStatuses.find(({ value }) => value === status)?.label
 }

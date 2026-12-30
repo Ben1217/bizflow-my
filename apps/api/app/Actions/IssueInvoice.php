@@ -4,22 +4,15 @@ namespace App\Actions;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
-use App\Enums\StockReason;
 use App\Invoicing\DraftConflictException;
-use App\Invoicing\InvoiceLine;
-use App\Invoicing\LineAmounts;
-use App\Invoicing\MissingInvoiceDetails;
+use App\Invoicing\IssueChecks;
 use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\DocumentSequence;
-use App\Models\MyInvoisConnection;
-use App\Models\Product;
 use App\Models\SalesDocument;
 use App\Models\User;
-use App\MyInvois\InvoiceDocument;
-use App\Stock\StockChangeRefusedException;
-use BcMath\Number;
+use App\Stock\InvoiceStock;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -49,10 +42,8 @@ class IssueInvoice
     ];
 
     public function __construct(
-        private readonly MissingInvoiceDetails $missingInvoiceDetails,
-        private readonly CalculateInvoice $calculateInvoice,
-        private readonly ChangeStock $changeStock,
-        private readonly InvoiceDocument $invoiceDocument,
+        private readonly IssueChecks $issueChecks,
+        private readonly InvoiceStock $invoiceStock,
     ) {}
 
     /**
@@ -116,14 +107,11 @@ class IssueInvoice
         // Read again in here, because the company of the request was loaded before the invoice was locked.
         $company = Company::query()->findOrFail($invoice->company_id);
         $today = SalesDocument::today();
-        $this->refuseIfAny([
-            ...$this->missingConnection(),
-            ...$this->missingInvoiceDetails->handle($invoice, $company, $today),
-        ]);
-        $this->refuseWrongAmounts($invoice);
+        $this->issueChecks->refuseIncomplete($invoice, $company, $today);
+        $this->issueChecks->refuseWrongAmounts($invoice);
 
         $number = $this->takeNumber($invoice);
-        $this->takeStock($invoice, $number, $user);
+        $this->invoiceStock->take($invoice, $number, $user);
 
         $invoice->forceFill([
             'number' => $number,
@@ -136,73 +124,9 @@ class IssueInvoice
             'issue_version' => $version,
             'queued_at' => now(),
         ])->save();
-        $this->refuseIfTooLarge($invoice);
+        $this->issueChecks->refuseIfTooLarge($invoice);
         $this->addAuditLog($invoice, $user);
-
-        // The worker could otherwise look for the invoice before it is there, or get one that was rolled back.
-        DB::afterCommit(fn () => $this->send($invoice));
-    }
-
-    /**
-     * The invoice is issued by now, so trouble with the queue is no reason to say that it failed. The watchdog sends it
-     * later.
-     */
-    private function send(SalesDocument $invoice): void
-    {
-        rescue(function () use ($invoice): void {
-            SubmitInvoice::dispatch($invoice->company_id, $invoice->id);
-        });
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function missingConnection(): array
-    {
-        return MyInvoisConnection::query()->exists() ? [] : ['connection' => 'Connect your company to MyInvois first.'];
-    }
-
-    /**
-     * Only an issued invoice can be written as a document, so this comes last. The exception undoes everything.
-     */
-    private function refuseIfTooLarge(SalesDocument $invoice): void
-    {
-        if (InvoiceDocument::isTooLarge($this->invoiceDocument->toJson($invoice, now()))) {
-            $this->refuseIfAny([
-                'lines' => 'This invoice is larger than the 300 KB that LHDN accepts. Shorten its texts, or split it into several invoices.',
-            ]);
-        }
-    }
-
-    /**
-     * The user confirmed the saved amounts, so they are checked and not replaced.
-     */
-    private function refuseWrongAmounts(SalesDocument $invoice): void
-    {
-        $lines = [];
-        $saved = [];
-        foreach ($invoice->lines as $line) {
-            $lines[] = new InvoiceLine(
-                quantity: $line->quantity,
-                unitPrice: $line->unit_price,
-                discount: $line->discount,
-                taxType: $line->tax_type_code,
-                percentage: $line->tax_percentage,
-            );
-            $saved[] = $line->only(['gross', 'discount', 'taxable', 'tax', 'total']);
-        }
-        $amounts = $this->calculateInvoice->handle($lines, $invoice->round_to_five_sen);
-
-        $isSame = $saved === array_map(fn (LineAmounts $line): array => $line->toArray(), $amounts->lines)
-            && $invoice->total_excluding_tax === (string) $amounts->totalExcludingTax
-            && $invoice->total_tax === (string) $amounts->totalTax
-            && $invoice->total_including_tax === (string) $amounts->totalIncludingTax
-            && $invoice->rounding === (string) $amounts->rounding
-            && $invoice->total_payable === (string) $amounts->totalPayable;
-
-        if (! $isSame) {
-            throw new LogicException("The saved amounts of invoice {$invoice->id} do not match its lines.");
-        }
+        SubmitInvoice::dispatchAfterCommitOf($invoice);
     }
 
     private function takeNumber(SalesDocument $invoice): string
@@ -251,44 +175,6 @@ class IssueInvoice
         ]);
     }
 
-    private function takeStock(SalesDocument $invoice, string $number, User $user): void
-    {
-        $shortages = [];
-        foreach ($this->sales($invoice) as ['product' => $product, 'quantity' => $quantity, 'index' => $index]) {
-            try {
-                $this->changeStock->handle($product, StockReason::Sale, (string) $quantity, $number, $user);
-            } catch (StockChangeRefusedException $exception) {
-                // Goes on, to find every shortage. The exception below then undoes all changes.
-                $shortages["lines.{$index}.quantity"] = 'Line '.($index + 1).": {$exception->getMessage()}";
-            }
-        }
-
-        $this->refuseIfAny($shortages);
-    }
-
-    /**
-     * What to take from the stock, once for each product that tracks it.
-     *
-     * @return array<string, array{product: Product, quantity: Number, index: int}> the index is of its first line
-     */
-    private function sales(SalesDocument $invoice): array
-    {
-        $sales = [];
-        foreach ($invoice->lines->values() as $index => $line) {
-            $product = $line->product;
-            if ($product === null || ! $product->track_stock) {
-                continue;
-            }
-            $sale = $sales[$product->id] ?? ['product' => $product, 'quantity' => new Number(0), 'index' => $index];
-            $sales[$product->id] = [...$sale, 'quantity' => $sale['quantity']->add($line->quantity)];
-        }
-
-        // Always in the same order, so that two invoices with the same products cannot wait for each other.
-        ksort($sales, SORT_STRING);
-
-        return $sales;
-    }
-
     private function addAuditLog(SalesDocument $invoice, User $user): void
     {
         (new AuditLog)->forceFill([
@@ -298,15 +184,5 @@ class IssueInvoice
             'subject_id' => $invoice->id,
             'details' => ['number' => $invoice->number],
         ])->save();
-    }
-
-    /**
-     * @param  array<string, string>  $messages
-     */
-    private function refuseIfAny(array $messages): void
-    {
-        if ($messages !== []) {
-            throw ValidationException::withMessages($messages);
-        }
     }
 }

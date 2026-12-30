@@ -28,6 +28,14 @@ enum DocumentStatus: string
     }
 
     /**
+     * Whether LHDN refused it, so that nobody has a valid document of it.
+     */
+    public function canBeCorrected(): bool
+    {
+        return in_array($this, [self::Invalid, self::Rejected], true);
+    }
+
+    /**
      * Whether LHDN is done with it. Before that, it could still become valid there.
      */
     public function canBeCancelled(): bool

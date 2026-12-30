@@ -13,6 +13,8 @@ function textOf(event: InvoiceEvent) {
         : 'Sent to LHDN'
     case 'send_requested':
       return 'Asked to send again'
+    case 'corrected':
+      return 'Corrected'
     case 'cancel_requested':
       return 'Asked to cancel'
     case 'payment_recorded':

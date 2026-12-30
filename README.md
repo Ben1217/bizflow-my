@@ -142,6 +142,24 @@ These client IDs show what can go wrong with a valid invoice:
 | `cancel-refused` | A credit or debit note refers to this invoice |
 | `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
 
+## Try correcting an invoice
+
+Connect the company to MyInvois with any client ID. Save a customer with an ID and one of these TINs, which are invented. They
+pass the TIN check, but LHDN's stand-in then refuses the document:
+
+| TIN | Answer of the fake server |
+| --- | --- |
+| `C4040404041` | Accepts the document, and finds it invalid after a few seconds |
+| `C4000000001` | Rejects the document at once |
+
+1. Issue an invoice for this customer with a product from the stock, and wait until its status is Invalid or Rejected.
+2. Change the TIN of the customer to any other, such as `C2584563200`.
+3. Open the invoice and choose Correct invoice. LHDN's reasons stay in view. Under Customer details choose Use the
+   details of today, change a quantity if you like, and choose Review correction. Nothing is saved yet.
+4. Choose Correct and send to LHDN. The invoice keeps its number and becomes Valid, and the stock follows the new quantity.
+
+A line keeps the tax that was saved with it, even when the tax rate was changed since. Choose a rate to use the one of today.
+
 ## Use LHDN's sandbox
 
 This starts a second copy of the app, which sends its invoices to LHDN's real sandbox instead of the fake server. It has its own
@@ -193,11 +211,14 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
   the invoice page has a button that asks at once
 - LHDN's QR code on the PDF of each valid invoice, with LHDN's document ID and the time of validation, and a link to LHDN's
   public page on the invoice page. Anyone who has this link can see the invoice at LHDN
+- Correcting an invoice that LHDN found invalid or rejected. It keeps its number and its issue date, the stock follows the new
+  lines, and a review shows every change before it is sent again. The version that LHDN refused is kept, encrypted, and
+  the total can never go below what is already paid
 - Cancelling an invoice, at LHDN too when it is valid there, with a reason and within LHDN's 72 hours. The stock comes back
   exactly once. When LHDN gives no clear answer, the page says so, and the invoice changes only once LHDN confirms it. An
   invoice that was cancelled on LHDN's website is cancelled in the app at the next check, which the user starts with a button
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: looking up a TIN, correcting an invalid invoice, cancelling an invoice before LHDN has a result,
-credit and debit notes, a dashboard, a screen for the audit log, and login with roles.
+Not built yet: looking up a TIN, cancelling an invoice before LHDN has a result, credit and debit notes,
+a dashboard, a screen for the audit log, and login with roles.

@@ -23,7 +23,7 @@ class InvoiceTimeline
 
     private const INVOICE_EVENTS = [
         'issued', self::SENT, 'send_requested', 'submitted', 'valid', 'invalid', 'rejected', 'needs_reconciliation',
-        self::CANCEL_REQUESTED, self::CANCELLED,
+        'corrected', self::CANCEL_REQUESTED, self::CANCELLED,
     ];
 
     private const PAYMENT_EVENTS = ['recorded', 'voided'];

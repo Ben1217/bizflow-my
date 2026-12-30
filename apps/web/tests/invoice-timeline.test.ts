@@ -61,6 +61,7 @@ test.each<[Partial<InvoiceEvent> & Pick<InvoiceEvent, 'type'>, string]>([
   [{ type: 'valid' }, 'Valid'],
   [{ type: 'invalid' }, 'Invalid'],
   [{ type: 'rejected' }, 'Rejected'],
+  [{ type: 'corrected' }, 'Corrected'],
   [{ type: 'needs_reconciliation' }, 'Reconciliation Required'],
   [{ type: 'cancel_requested', by: 'Farid' }, 'Asked to cancel by Farid'],
   [{ type: 'cancelled', by: 'Farid' }, 'Cancelled by Farid'],

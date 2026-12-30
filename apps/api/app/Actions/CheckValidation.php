@@ -24,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  */
 class CheckValidation
 {
+    // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
+    private const ATTEMPTS = 3;
+
     /**
      * How long to wait before each check. The last one repeats. LHDN asks for at least 3 to 5 seconds.
      */
@@ -99,11 +102,15 @@ class CheckValidation
         }
     }
 
+    /**
+     * The newest one, because LHDN also keeps the document from before a correction.
+     */
     private function accepted(string $invoiceId): ?MyInvoisSubmission
     {
         return MyInvoisSubmission::query()
             ->where('sales_document_id', $invoiceId)
             ->where('status', SubmissionStatus::Accepted)
+            ->orderByDesc('id')
             ->first();
     }
 
@@ -129,9 +136,12 @@ class CheckValidation
      */
     private function finishCancelled(MyInvoisSubmission $submission, Validation $validation): null
     {
-        $this->finishCancellation->handle(
-            $submission->sales_document_id, $validation->cancelReason, $validation->cancelledAt ?? now(), user: null,
-        );
+        DB::transaction(function () use ($submission, $validation): void {
+            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
+            if ($this->isCurrent($submission)) {
+                $this->finishCancellation->handle($invoice->id, $validation->cancelReason, $validation->cancelledAt ?? now(), user: null);
+            }
+        }, self::ATTEMPTS);
 
         return null;
     }
@@ -154,21 +164,30 @@ class CheckValidation
     }
 
     /**
-     * Another check may have finished while this one waited for LHDN, and its result stays.
+     * Another check may have finished while this one waited for LHDN, and its result stays. The invoice may even be
+     * corrected and submitted again since.
      *
      * @param  Closure(SalesDocument): mixed  $save
-     * @return bool whether the invoice was still submitted
+     * @return bool whether the invoice was still submitted, with this document
      */
     private function whileSubmitted(MyInvoisSubmission $submission, Closure $save): bool
     {
         return DB::transaction(function () use ($submission, $save): bool {
             $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
-            if ($invoice->status !== DocumentStatus::Submitted) {
+            if ($invoice->status !== DocumentStatus::Submitted || ! $this->isCurrent($submission)) {
                 return false;
             }
             $save($invoice);
 
             return true;
         });
+    }
+
+    /**
+     * Call it while the invoice is locked, or it could be corrected right after.
+     */
+    private function isCurrent(MyInvoisSubmission $submission): bool
+    {
+        return $this->accepted($submission->sales_document_id)?->is($submission) === true;
     }
 }

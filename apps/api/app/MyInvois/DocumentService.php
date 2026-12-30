@@ -79,8 +79,10 @@ class DocumentService
 
     /**
      * Looks for a document by its moment of issue. LHDN can search for a number too, but not with the "-" in ours.
+     *
+     * @param  list<string>  $otherUuids  documents with the same number from before a correction
      */
-    public function find(#[SensitiveParameter] string $token, string $number, CarbonInterface $issuedAt): Answer
+    public function find(#[SensitiveParameter] string $token, string $number, CarbonInterface $issuedAt, array $otherUuids = []): Answer
     {
         $moment = $issuedAt->toImmutable()->utc();
 
@@ -106,7 +108,8 @@ class DocumentService
             return Answer::unknown($this->retryAfter($response));
         }
 
-        $found = $this->itemAbout($number, $response->json('result'), 'internalId');
+        $isOther = fn (mixed $item): bool => is_array($item) && in_array($item['uuid'] ?? null, $otherUuids, true);
+        $found = $this->itemAbout($number, array_filter($response->json('result'), fn (mixed $item): bool => ! $isOther($item)), 'internalId');
         if (is_string($found['uuid'] ?? null)) {
             return Answer::accepted($this->text($found['submissionUid'] ?? null), $found['uuid']);
         }
