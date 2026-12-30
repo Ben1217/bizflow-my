@@ -85,6 +85,24 @@ export interface InvoicePayment {
   voided_at: string | null
 }
 
+/** A credit note, as its invoice lists it. */
+interface ListedCreditNote {
+  id: string
+  number: string
+  status: CreditNoteStatus
+  issue_date: string
+  total_payable: string
+}
+
+/** What a line of a valid invoice still allows, after every credit note that is not cancelled. */
+export interface CreditLeft {
+  // The position on the invoice.
+  line: number
+  quantity: string
+  taxable: string
+  tax: string
+}
+
 /** What happened to an issued invoice. */
 export interface InvoiceEvent {
   type: 'issued' | 'sent' | 'send_requested' | 'submitted' | 'valid' | 'invalid' | 'rejected' | 'needs_reconciliation'
@@ -122,8 +140,13 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   buyer?: InvoicePartyDetails
   payment_status?: PaymentStatus
   amount_paid?: string
+  amount_credited?: string
   balance?: string
+  // What was paid too much, after the credit notes.
+  refund_due?: string
   payments?: InvoicePayment[]
+  credit_notes?: ListedCreditNote[]
+  credit_left?: CreditLeft[]
   lhdn?: InvoiceSubmission
   cancellation?: InvoiceCancellation
   timeline?: InvoiceEvent[]

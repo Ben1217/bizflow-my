@@ -3,6 +3,8 @@ const labels = {
   unpaid: 'Unpaid',
   partial: 'Partially paid',
   paid: 'Paid',
+  credited: 'Credited',
+  refund_due: 'Refund due',
 }
 
 export type PaymentStatus = keyof typeof labels
