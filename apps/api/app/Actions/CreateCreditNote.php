@@ -2,12 +2,10 @@
 
 namespace App\Actions;
 
-use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
-use App\Invoicing\CreditNoteRefusedException;
-use App\Invoicing\DocumentNumbers;
+use App\Invoicing\NoteRefusedException;
+use App\Invoicing\NoteWriter;
 use App\Invoicing\PrepareCreditNote;
-use App\Models\AuditLog;
 use App\Models\CreditNote;
 use App\Models\SalesDocument;
 use App\Models\SalesDocumentLine;
@@ -20,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Issues a credit note for a valid invoice: its number, its lines and the returned stock are saved together, or nothing
- * is. The app does not send it to LHDN yet.
+ * is. Then the app sends it to LHDN.
  *
  * @phpstan-import-type CreditLineInput from PrepareCreditNote
  */
@@ -31,7 +29,7 @@ class CreateCreditNote
 
     public function __construct(
         private readonly PrepareCreditNote $prepareCreditNote,
-        private readonly DocumentNumbers $documentNumbers,
+        private readonly NoteWriter $noteWriter,
         private readonly InvoiceStock $invoiceStock,
     ) {}
 
@@ -39,7 +37,7 @@ class CreateCreditNote
      * @param  list<CreditLineInput>  $lines
      * @param  string  $key  the same key and details again return the credit note without making a second one
      *
-     * @throws CreditNoteRefusedException
+     * @throws NoteRefusedException
      * @throws ValidationException
      */
     public function handle(SalesDocument $document, string $reason, array $lines, string $key, User $user): CreditNote
@@ -49,7 +47,7 @@ class CreateCreditNote
         } catch (UniqueConstraintViolationException $exception) {
             // Another invoice took the key at the same moment. Credit notes of this one wait for each other.
             if (SalesDocument::isKeyUsed($key)) {
-                throw CreditNoteRefusedException::keyUsed();
+                throw NoteRefusedException::keyUsed();
             }
 
             throw $exception;
@@ -70,12 +68,15 @@ class CreateCreditNote
                 return $earlier->load(CreditNote::SHOWN_RELATIONS);
             }
             if (SalesDocument::isKeyUsed($key)) {
-                throw CreditNoteRefusedException::keyUsed();
+                throw NoteRefusedException::keyUsed();
             }
 
-            $invoice->refuseUnlessCreditable();
+            $invoice->refuseUnlessNotesAllowed(DocumentType::CreditNote);
+            $prepared = $this->prepareCreditNote->handle($invoice, $lines);
+            $note = $this->noteWriter->issue(new CreditNote, $invoice, $prepared, $reason, $key, $user);
+            $this->invoiceStock->returnGoods($invoice, $note, $user);
 
-            return $this->create($invoice, $reason, $lines, $key, $user)->load(CreditNote::SHOWN_RELATIONS);
+            return $note->load(CreditNote::SHOWN_RELATIONS);
         }, self::ATTEMPTS);
     }
 
@@ -97,37 +98,5 @@ class CreateCreditNote
                     && (new Number($credit->goods_returned === null ? $credit->taxable : $credit->quantity))
                         ->compare($line['quantity'] ?? $line['amount'] ?? '0') === 0;
             });
-    }
-
-    /**
-     * @param  list<CreditLineInput>  $lines
-     */
-    private function create(SalesDocument $invoice, string $reason, array $lines, string $key, User $user): CreditNote
-    {
-        $prepared = $this->prepareCreditNote->handle($invoice, $lines);
-
-        // A draft until its lines are saved, because the lines of an issued document can no longer change.
-        $note = (new CreditNote)->forceFill([
-            ...$invoice->only(['customer_id', 'company_snapshot', 'customer_snapshot']),
-            ...$prepared->totals,
-            'original_document_id' => $invoice->id,
-            'note_reason' => $reason,
-            'issue_key' => $key,
-            'created_by' => $user->id,
-        ]);
-        $note->save();
-        foreach ($prepared->rows as $row) {
-            (new SalesDocumentLine)->forceFill([...$row, 'sales_document_id' => $note->id])->save();
-        }
-
-        $note->forceFill([
-            'number' => $this->documentNumbers->take(DocumentType::CreditNote),
-            'status' => DocumentStatus::NotSent,
-            'issue_date' => SalesDocument::today(),
-        ])->save();
-        $this->invoiceStock->returnGoods($invoice, $note, $user);
-        AuditLog::ofCreditNote('issued', $note, $user);
-
-        return $note;
     }
 }

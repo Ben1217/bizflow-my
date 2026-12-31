@@ -72,7 +72,7 @@ class SendInvoiceNotification implements ShouldQueue
             ->where(fn ($free) => $free->whereNull('claimed_until')->orWhere('claimed_until', '<=', now()))
             ->update(['claimed_until' => now()->addSeconds(self::CLAIM_SECONDS)]);
 
-        return $claimed === 1 ? InvoiceNotification::query()->with(['invoice', 'user'])->findOrFail($this->notificationId) : null;
+        return $claimed === 1 ? InvoiceNotification::query()->with(['document', 'user'])->findOrFail($this->notificationId) : null;
     }
 
     private function send(InvoiceNotification $notification): void

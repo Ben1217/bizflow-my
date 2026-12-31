@@ -32,7 +32,7 @@ class AppServiceProvider extends ServiceProvider
         array_push(
             ServeCommand::$passthroughVariables,
             'MYINVOIS_IDENTITY_URL', 'MYINVOIS_API_URL', 'MYINVOIS_PORTAL_URL', 'MYINVOIS_ALLOW_PRODUCTION', 'INVOICE_NUMBER_PREFIX',
-            'CREDIT_NOTE_NUMBER_PREFIX', 'REDIS_HOST',
+            'CREDIT_NOTE_NUMBER_PREFIX', 'DEBIT_NOTE_NUMBER_PREFIX', 'REDIS_HOST',
         );
 
         Auth::viaRequest(DevelopmentActor::DRIVER, DevelopmentActor::resolve(...));

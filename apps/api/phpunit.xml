@@ -32,6 +32,7 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="INVOICE_NUMBER_PREFIX" value="INV" force="true"/>
         <env name="CREDIT_NOTE_NUMBER_PREFIX" value="CN" force="true"/>
+        <env name="DEBIT_NOTE_NUMBER_PREFIX" value="DN" force="true"/>
         <env name="MYINVOIS_API_URL" value="https://api.myinvois.test" force="true"/>
         <env name="MYINVOIS_IDENTITY_URL" value="https://identity.myinvois.test" force="true"/>
         <env name="MYINVOIS_PORTAL_URL" value="https://portal.myinvois.test" force="true"/>

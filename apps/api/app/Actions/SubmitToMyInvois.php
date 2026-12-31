@@ -23,7 +23,8 @@ use App\MyInvois\WaitingInvoices;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Gets an issued invoice to LHDN, and never twice. When an answer is lost, it first finds out whether LHDN has the
+ * Gets an issued invoice, credit note or debit note to LHDN, and never twice. All of them are called invoice here, because
+ * they differ only in the document that InvoiceDocument writes. When an answer is lost, it first finds out whether LHDN has the
  * invoice, because LHDN itself notices a second copy only for two hours. While that is unclear the invoice requires
  * reconciliation: the app goes on searching, but only the user can have it sent again, which makes it queued.
  */
@@ -94,9 +95,9 @@ class SubmitToMyInvois
                 : $this->waitWhileBusy($submission, $exception->busyFor, $deadline);
         }
 
-        $invoice = SalesDocument::query()->with('lines')->findOrFail($invoiceId);
+        $invoice = SalesDocument::ofAnyType()->with('lines')->findOrFail($invoiceId);
         $answer = $isReconciling
-            ? $this->documentService->find($token, (string) $invoice->number, $submission->issued_at, $this->acceptedUuids($invoice))
+            ? $this->documentService->find($token, $invoice->type, (string) $invoice->number, $submission->issued_at, $this->acceptedUuids($invoice))
             : $this->send($submission, $invoice, $token);
         $isUnclear = in_array($answer->kind, [AnswerKind::Unknown, AnswerKind::TokenRefused], true);
         $this->requireReconciliationIf($isReconciling && $isUnclear, $invoiceId);
@@ -123,7 +124,7 @@ class SubmitToMyInvois
     public function giveUp(string $invoiceId, SubmissionProblem $problem): void
     {
         DB::transaction(function () use ($invoiceId, $problem): void {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoiceId);
             $submission = $this->pending($invoice);
             if ($submission === null) {
                 // The job never got to work, for example because no worker ran.
@@ -163,7 +164,7 @@ class SubmitToMyInvois
     {
         return DB::transaction(function () use ($invoiceId, $isRetry): MyInvoisSubmission|int|null {
             // Locks the invoice, because there may be no submission to lock yet.
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoiceId);
             if (! $invoice->status->isWaitingToBeSent()) {
                 return null;
             }
@@ -201,10 +202,10 @@ class SubmitToMyInvois
         }
 
         DB::transaction(function () use ($invoiceId): void {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoiceId);
             if ($invoice->status === DocumentStatus::Queued) {
                 $invoice->forceFill(['status' => DocumentStatus::ReconciliationRequired])->save();
-                AuditLog::ofInvoice(DocumentStatus::ReconciliationRequired->value, $invoice, user: null);
+                AuditLog::ofDocument(DocumentStatus::ReconciliationRequired->value, $invoice, user: null);
                 $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Reconciliation);
             }
         });
@@ -241,14 +242,14 @@ class SubmitToMyInvois
         $document = $this->invoiceDocument->toJson($invoice, $submission->issued_at);
         if (InvoiceDocument::isTooLarge($document)) {
             // Issued before IssueInvoice checked the size.
-            return Answer::tooLarge();
+            return Answer::tooLarge($invoice->type);
         }
 
         $sentBefore = $submission->sent_at;
         // Saved before it is sent, so that a worker that dies here leaves a trace.
         DB::transaction(function () use ($submission, $invoice, $document): void {
             $submission->forceFill(['sent_at' => now(), 'document_hash' => hash('sha256', $document)])->save();
-            AuditLog::ofInvoice('sent', $invoice, user: null);
+            AuditLog::ofDocument('sent', $invoice, user: null);
         });
 
         $answer = $this->documentService->submit($token, $document, (string) $invoice->number);
@@ -317,7 +318,7 @@ class SubmitToMyInvois
         $checkIn = $status === SubmissionStatus::Accepted ? CheckValidation::DELAYS[0] : null;
 
         DB::transaction(function () use ($submission, $status, $invoiceStatus, $answer, $checkIn): void {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($submission->sales_document_id);
             $submission->forceFill([
                 'status' => $status,
                 'submission_uid' => $answer->submissionUid,
@@ -329,7 +330,7 @@ class SubmitToMyInvois
                 'problem' => null,
             ])->save();
             $invoice->forceFill(['status' => $invoiceStatus])->save();
-            AuditLog::ofInvoice($invoiceStatus->value, $invoice, user: null);
+            AuditLog::ofDocument($invoiceStatus->value, $invoice, user: null);
             if ($invoiceStatus === DocumentStatus::Rejected) {
                 $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Rejected);
             }

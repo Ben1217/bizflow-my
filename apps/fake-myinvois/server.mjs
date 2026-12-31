@@ -41,6 +41,9 @@ const TIN_WHEN_INVALID = 'C4040404041'
 const TIN_WHEN_REJECTED = 'C4000000001'
 const GENERAL_PUBLIC_TIN = 'EI00000000010'
 const CONSOLIDATED = '004'
+const INVOICE = '01'
+// The app does not send any other types.
+const KINDS = { [INVOICE]: 'Invoice', '02': 'Credit note', '03': 'Debit note' }
 const ID_TYPES = ['NRIC', 'PASSPORT', 'BRN', 'ARMY']
 // Longer than the first check of the app, so that an invoice can be seen while it is submitted.
 const VALIDATION_MS = 8000
@@ -130,6 +133,11 @@ function cityErrorOf(invoice) {
 const classificationsOf = invoice =>
   invoice.InvoiceLine.map(line => line.Item[0].CommodityClassification[0].ItemClassificationCode[0]._)
 
+const typeOf = invoice => invoice.InvoiceTypeCode?.[0]._ ?? INVOICE
+
+/** The LHDN document ID of the invoice that a note is for. */
+const originalOf = invoice => invoice.BillingReference?.[0].InvoiceDocumentReference[0].UUID?.[0]._
+
 const buyerIdsOf = invoice =>
   Object.fromEntries((invoice.AccountingCustomerParty?.[0].Party[0].PartyIdentification ?? [])
     .map(({ ID: [{ schemeID, _ }] }) => [schemeID, _]))
@@ -172,6 +180,13 @@ function refusalOf(invoice, client) {
     : cityErrorOf(invoice) ?? mixedClassificationErrorOf(invoice)
 }
 
+/** A note must name a valid invoice of the same taxpayer. */
+function refersWrongly(invoice, client, store) {
+  const original = store.documents.find(item => item.client === client && item.uuid === originalOf(invoice))
+  return typeOf(invoice) !== INVOICE
+    && !(original?.type === INVOICE && viewOf(original, store.validationMs).status === 'Valid')
+}
+
 async function handleSubmission(request, response, client, store) {
   const body = await readBody(request)
   if (refuseWhenBusy(response, client)) return
@@ -196,6 +211,7 @@ async function handleSubmission(request, response, client, store) {
   store.documents.push(...accepted.map(({ codeNumber, invoice, uuid }) => ({
     client, uuid, submissionUid, internalId: codeNumber, receivedAt: Date.now(), longId: newId() + newId(),
     dateTimeIssued: `${invoice.IssueDate[0]._}T${invoice.IssueTime[0]._}`,
+    type: typeOf(invoice), original: originalOf(invoice), hasWrongReference: refersWrongly(invoice, client, store),
     isMisclassified: isWronglyClassified(invoice), hasInvalidBuyer: buyerIdsOf(invoice).TIN === TIN_WHEN_INVALID,
   })))
 
@@ -218,10 +234,10 @@ async function handleSubmission(request, response, client, store) {
 
 /** What LHDN says about a document now. The reasons of an invalid one are only in its details. */
 function viewOf(stored, validationMs) {
-  const { client, receivedAt, longId, cancelledAt, cancelReason, isMisclassified, hasInvalidBuyer, ...document } = stored
+  const { client, receivedAt, longId, cancelledAt, cancelReason, isMisclassified, hasInvalidBuyer, hasWrongReference, type, original, ...document } = stored
   const validatedAt = receivedAt + validationMs
   const isDone = client !== CLIENT_ID_WHEN_NEVER_VALIDATED && Date.now() >= validatedAt
-  const isInvalid = client === CLIENT_ID_WHEN_INVALID || isMisclassified || hasInvalidBuyer
+  const isInvalid = client === CLIENT_ID_WHEN_INVALID || isMisclassified || hasInvalidBuyer || hasWrongReference
   const result = isInvalid ? 'Invalid' : cancelledAt ? 'Cancelled' : 'Valid'
   const status = isDone ? result : 'Submitted'
   return {
@@ -234,7 +250,12 @@ function viewOf(stored, validationMs) {
   }
 }
 
-function validationResultsOf(status, isMisclassified) {
+function validationResultsOf(status, { isMisclassified, hasWrongReference }) {
+  // LHDN has a step for this, but its code and its words were never seen in the sandbox, so these are invented.
+  const wrongReference = {
+    errorCode: 'Error06', error: 'Referenced Documents Validator',
+    innerError: [{ errorCode: 'FAKE1', error: 'The fake server wants a note to refer to a valid invoice of the same taxpayer', innerError: null }],
+  }
   const wrongTaxpayer = {
     errorCode: 'Error05', error: 'Step05-Invalid Taxpayer Profile Validator',
     innerError: [{ errorCode: 'ERR236', error: 'Where General TIN (010) and ID Type BRN/NRIC = NA, applicable for Classification Code 004 only', innerError: null }],
@@ -247,7 +268,9 @@ function validationResultsOf(status, isMisclassified) {
     status,
     validationSteps: [
       { name: 'Step03-Core Fields Validator', status: status === 'Submitted' ? status : 'Valid' },
-      { name: 'Step04-Code Field Validator', status, ...(status === 'Invalid' && { error: wrongState }) },
+      hasWrongReference
+        ? { name: 'Referenced Documents Validator', status, ...(status === 'Invalid' && { error: wrongReference }) }
+        : { name: 'Step04-Code Field Validator', status, ...(status === 'Invalid' && { error: wrongState }) },
       ...(status === 'Invalid' && isMisclassified ? [{ name: 'Step05-Taxpayer Profile Validator', status, error: wrongTaxpayer }] : []),
     ],
   }
@@ -275,7 +298,7 @@ function handleDetails(uuid, response, client, store) {
     return sendError(response, 404, 'NotFound', 'There is no such document')
   }
   const document = viewOf(found, store.validationMs)
-  return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status, found.isMisclassified) })
+  return sendJson(response, 200, { ...document, validationResults: validationResultsOf(document.status, found) })
 }
 
 function reasonIn(body) {
@@ -312,7 +335,9 @@ async function handleCancellation(uuid, request, response, client, store) {
   if (client === CLIENT_ID_WHEN_TOO_LATE || Date.now() > Date.parse(dateTimeValidated) + store.cancelWindowMs) {
     return refuseToCancel(response, 'OperationPeriodOver', 'The time to cancel is over')
   }
-  if (client === CLIENT_ID_WHEN_REFERENCED) {
+  const isReferenced = store.documents.some(item => item.client === client && item.original === uuid
+    && ['Submitted', 'Valid'].includes(viewOf(item, store.validationMs).status))
+  if (client === CLIENT_ID_WHEN_REFERENCED || isReferenced) {
     return refuseToCancel(response, 'ActiveReferencingDocuments', 'Cancel the documents that refer to this one first')
   }
 
@@ -326,11 +351,13 @@ async function handleCancellation(uuid, request, response, client, store) {
 function handleSearch(url, response, client, store) {
   const from = url.searchParams.get('issueDateFrom')
   const to = url.searchParams.get('issueDateTo')
+  const type = url.searchParams.get('documentType')
   if (!from || !to || from >= to) {
     return sendError(response, 400, 'BadArgument', 'issueDateFrom and issueDateTo are required')
   }
   const result = store.documents
     .filter(item => item.client === client && item.dateTimeIssued >= from && item.dateTimeIssued <= to)
+    .filter(item => !type || item.type === type)
     .map(item => viewOf(item, store.validationMs))
   return sendJson(response, 200, { result, metadata: { totalPages: 1, totalCount: result.length } })
 }
@@ -363,11 +390,10 @@ function sendPage(response, status, title, text) {
 
 /** Anyone may open it without a login, as on the website of LHDN. Only a valid document has a long ID. */
 function handlePublicPage([, uuid, longId], response, store) {
-  const document = store.documents.filter(item => item.uuid === uuid)
-    .map(item => viewOf(item, store.validationMs))
-    .find(item => item.status === 'Valid' && item.longId === longId)
-  return document
-    ? sendPage(response, 200, 'Fake MyInvois document', `Invoice ${escapeHtml(document.internalId)}: ${document.status}`)
+  const found = store.documents.find(item => item.uuid === uuid)
+  const document = found && viewOf(found, store.validationMs)
+  return document?.status === 'Valid' && document.longId === longId
+    ? sendPage(response, 200, 'Fake MyInvois document', `${KINDS[found.type] ?? 'Document'} ${escapeHtml(document.internalId)}: ${document.status}`)
     : sendPage(response, 404, 'Document not found', 'It forgets its documents when it restarts.')
 }
 

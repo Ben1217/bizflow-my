@@ -15,11 +15,12 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The watchdog. An invoice waits in the database, but its job is only in Redis and can get lost there. Starting one too
+ * The watchdog. An invoice, credit note or debit note waits in the database, but its job is only in Redis and can get lost
+ * there. Starting one too
  * many does no harm, see SubmitToMyInvois.
  */
 #[Signature('myinvois:resume-lost-jobs')]
-#[Description('Start the jobs again that should have sent or checked an invoice by now')]
+#[Description('Start the jobs again that should have sent or checked an invoice or a note by now')]
 class ResumeLostJobs extends Command
 {
     public function handle(CurrentCompany $currentCompany): int
@@ -33,7 +34,7 @@ class ResumeLostJobs extends Command
 
     private function resumeAll(): int
     {
-        return SalesDocument::query()->tap(WaitingInvoices::lost(...))->orderBy('id')->pluck('id')
+        return SalesDocument::ofAnyType()->tap(WaitingInvoices::lost(...))->orderBy('id')->pluck('id')
             ->filter(fn (string $id): bool => $this->resume($id))
             ->count();
     }
@@ -42,7 +43,7 @@ class ResumeLostJobs extends Command
     {
         return DB::transaction(function () use ($id): bool {
             // Asked again with a lock, because its job may have come back or another watchdog was faster.
-            $invoice = SalesDocument::query()->tap(WaitingInvoices::lost(...))->lockForUpdate()->find($id);
+            $invoice = SalesDocument::ofAnyType()->tap(WaitingInvoices::lost(...))->lockForUpdate()->find($id);
             $deadline = $invoice === null ? null : WaitingInvoices::deadline($invoice);
             if ($invoice === null || $deadline === null) {
                 return false;

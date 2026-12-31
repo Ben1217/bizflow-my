@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * How far an issued invoice got with LHDN. There is no submission before the first attempt.
+ * How far an issued invoice, credit note or debit note got with LHDN. There is no submission before the first attempt.
  *
  * @property SalesDocument $resource
  */

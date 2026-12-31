@@ -9,7 +9,7 @@ enum DocumentStatus: string
     case Queued = 'queued';
     // It was sent without a clear answer, and a search could not tell whether LHDN has it. Only the user sends it again.
     case ReconciliationRequired = 'needs_reconciliation';
-    // An issued credit note, which the app does not send to LHDN yet. An invoice never has it.
+    // A credit or debit note from before the app sent them to LHDN. It waits for the user. An invoice never has it.
     case NotSent = 'not_sent';
     // LHDN has it, but has not said yet whether it is valid.
     case Submitted = 'submitted';
@@ -50,6 +50,6 @@ enum DocumentStatus: string
      */
     public function canBeCancelled(): bool
     {
-        return in_array($this, [self::Valid, self::Invalid, self::Rejected], true);
+        return in_array($this, [self::NotSent, self::Valid, self::Invalid, self::Rejected], true);
     }
 }

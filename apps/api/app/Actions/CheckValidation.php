@@ -22,7 +22,8 @@ use Closure;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Asks LHDN whether a submitted invoice is valid. It only reads there, so asking twice does no harm. The invoice stays
+ * Asks LHDN whether a submitted invoice, credit note or debit note is valid. All of them are called invoice here. It only
+ * reads there, so asking twice does no harm. The invoice stays
  * submitted until LHDN gives a clear answer.
  */
 class CheckValidation
@@ -60,7 +61,7 @@ class CheckValidation
      */
     public function handle(string $invoiceId, int $attempt = 1, ?int $deadline = null): ?int
     {
-        $invoice = SalesDocument::query()->findOrFail($invoiceId);
+        $invoice = SalesDocument::ofAnyType()->findOrFail($invoiceId);
         $submission = $this->accepted($invoiceId);
         if ($invoice->status !== DocumentStatus::Submitted || $submission === null) {
             return null;
@@ -172,7 +173,7 @@ class CheckValidation
                 'retry_at' => null,
             ])->save();
             $invoice->forceFill(['status' => $status])->save();
-            AuditLog::ofInvoice($status->value, $invoice, user: null);
+            AuditLog::ofDocument($status->value, $invoice, user: null);
             if ($status === DocumentStatus::Invalid) {
                 $this->notifyIssuer->handle($invoice->id, InvoiceAlert::Invalid);
             }
@@ -186,10 +187,11 @@ class CheckValidation
      */
     private function finishCancelled(MyInvoisSubmission $submission, Validation $validation): null
     {
-        DB::transaction(function () use ($submission, $validation): void {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
+        $invoice = SalesDocument::ofAnyType()->findOrFail($submission->sales_document_id);
+        DB::transaction(function () use ($invoice, $submission, $validation): void {
+            $locked = $invoice->lockAgain();
             if ($this->isCurrent($submission)) {
-                $this->finishCancellation->handle($invoice->id, $validation->cancelReason, $validation->cancelledAt ?? now(), user: null);
+                $this->finishCancellation->handle($locked, $validation->cancelReason, $validation->cancelledAt ?? now(), user: null);
             }
         }, self::ATTEMPTS);
 
@@ -242,7 +244,7 @@ class CheckValidation
     private function whileSubmitted(MyInvoisSubmission $submission, Closure $save): bool
     {
         return DB::transaction(function () use ($submission, $save): bool {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($submission->sales_document_id);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($submission->sales_document_id);
             if ($invoice->status !== DocumentStatus::Submitted || ! $this->isCurrent($submission)) {
                 return false;
             }

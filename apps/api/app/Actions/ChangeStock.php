@@ -24,6 +24,7 @@ class ChangeStock
 
     /**
      * @param  numeric-string  $quantity  see StockReason::change()
+     * @param  bool  $mayGoBelowZero  only when the change already happened elsewhere, so that refusing it helps nobody
      *
      * @throws StockChangeRefusedException
      */
@@ -33,8 +34,9 @@ class ChangeStock
         string $quantity,
         ?string $note,
         ?User $user,
+        bool $mayGoBelowZero = false,
     ): StockMovement {
-        return DB::transaction(function () use ($product, $reason, $quantity, $note, $user): StockMovement {
+        return DB::transaction(function () use ($product, $reason, $quantity, $note, $user, $mayGoBelowZero): StockMovement {
             // The product always exists, so locking it makes changes of its stock wait for each other, also the first.
             $product = Product::query()->lockForUpdate()->findOrFail($product->id);
             $isFirstChange = $this->addMissingLevel($product);
@@ -44,7 +46,7 @@ class ChangeStock
             $before = new Number($level->quantity);
             $change = $reason->change(new Number($quantity), $before);
             $after = $before->add($change);
-            $this->refuseImpossibleChange($product, $reason, $isFirstChange, $change, $before, $after);
+            $this->refuseImpossibleChange($product, $reason, $isFirstChange, $change, $before, $after, $mayGoBelowZero);
 
             $level->forceFill(['quantity' => (string) $after])->save();
 
@@ -82,6 +84,7 @@ class ChangeStock
         Number $change,
         Number $before,
         Number $after,
+        bool $mayGoBelowZero,
     ): void {
         if (! $product->track_stock && ! in_array($reason, StockReason::AFTER_A_SALE, true)) {
             throw StockChangeRefusedException::notTracked();
@@ -93,7 +96,7 @@ class ChangeStock
 
         // A change upwards is always fine, also when it does not reach zero yet.
         $goesBelowZero = $change->compare(0) < 0 && $after->compare(0) < 0;
-        if ($goesBelowZero && ! $this->currentCompany->get()->allow_negative_stock) {
+        if ($goesBelowZero && ! $mayGoBelowZero && ! $this->currentCompany->get()->allow_negative_stock) {
             throw StockChangeRefusedException::notEnough((string) $before);
         }
     }

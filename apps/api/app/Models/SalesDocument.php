@@ -6,9 +6,9 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\SubmissionStatus;
 use App\Invoicing\CannotCorrectException;
-use App\Invoicing\CreditNoteRefusedException;
 use App\Invoicing\DraftConflictException;
 use App\Invoicing\InvoiceBalance;
+use App\Invoicing\NoteRefusedException;
 use App\Invoicing\TaxSubtotal;
 use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CompanyBuilder;
@@ -27,13 +27,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use LogicException;
+use stdClass;
 
 /**
- * An invoice. Queries only find invoices, because CreditNote uses the same table for its own type.
+ * An invoice. Queries only find invoices, because CreditNote and DebitNote use the same table for their own types. Only
+ * ofAnyType() finds them all.
  *
  * Only DraftInvoices may write drafts, because it works out the amounts. Only IssueInvoice may issue them.
  * Only FinishCancellation may cancel them, and only CorrectInvoice may change what an issued one says.
  *
+ * @property DocumentType $type
  * @property DocumentStatus $status
  * @property Carbon|null $issue_date
  * @property Carbon|null $due_date
@@ -49,8 +52,9 @@ use LogicException;
  * @property Carbon|null $resumed_at when the watchdog last started a lost job again
  * @property Carbon|null $cancel_requested_at set while LHDN may have cancelled it without our knowing
  * @property Carbon|null $cancelled_at
- * @property numeric-string|null $amount_paid only when it is loaded with withPaidAndCredited()
- * @property numeric-string|null $amount_credited only when it is loaded with withPaidAndCredited()
+ * @property numeric-string|null $amount_paid only when it is loaded with withBalanceSums()
+ * @property numeric-string|null $amount_credited only when it is loaded with withBalanceSums()
+ * @property numeric-string|null $amount_debited only when it is loaded with withBalanceSums()
  */
 #[Fillable(['customer_id', 'due_date', 'payment_terms', 'notes', 'round_to_five_sen'])]
 #[Hidden(['company_snapshot', 'customer_snapshot'])]
@@ -60,7 +64,7 @@ class SalesDocument extends Model
     use BelongsToCompany, HasFactory, HasUlids;
 
     // What InvoiceResource shows beside the document itself.
-    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments', 'submissions', 'creditNotes.lines'];
+    public const SHOWN_RELATIONS = ['customer', 'lines.product', 'payments', 'submissions', 'creditNotes.lines', 'debitNotes.lines'];
 
     private const NOTHING = '0.00';
 
@@ -90,7 +94,7 @@ class SalesDocument extends Model
     // What each model of this table creates and finds.
     protected const TYPE = DocumentType::Invoice;
 
-    private const ONLY_THIS_TYPE = 'type';
+    public const ONLY_THIS_TYPE = 'type';
 
     protected $attributes = [
         'type' => DocumentType::Invoice->value,
@@ -100,7 +104,7 @@ class SalesDocument extends Model
 
     protected static function booted(): void
     {
-        // Without it, a credit note could be paid, corrected or sent to LHDN as if it were an invoice.
+        // Without it, a note could be paid, corrected or sent to LHDN as if it were an invoice.
         static::addGlobalScope(self::ONLY_THIS_TYPE, fn (Builder $query) => $query->where($query->qualifyColumn('type'), static::TYPE));
 
         static::updating(function (SalesDocument $document): void {
@@ -145,19 +149,64 @@ class SalesDocument extends Model
     }
 
     /**
+     * Finds invoices and notes, each as its own model. Only for what works the same way for all of them, such as sending
+     * them to LHDN.
+     *
+     * @return CompanyBuilder<self>
+     */
+    public static function ofAnyType(): CompanyBuilder
+    {
+        // Not self::query(), which would only look for notes when a note calls this.
+        return SalesDocument::query()->withoutGlobalScope(self::ONLY_THIS_TYPE);
+    }
+
+    /**
+     * @param  array<string, mixed>|stdClass  $attributes
+     * @param  string|null  $connection
+     */
+    public function newFromBuilder($attributes = [], $connection = null): static
+    {
+        $attributes = (array) $attributes;
+        $type = DocumentType::tryFrom($attributes['type'] ?? '');
+        if ($type === null || $type === static::TYPE) {
+            return parent::newFromBuilder($attributes, $connection);
+        }
+
+        /** @var static $document only ofAnyType() finds another type, and it promises no more than a SalesDocument */
+        $document = (new ($type->model()))->newFromBuilder($attributes, $connection);
+
+        return $document;
+    }
+
+    /**
+     * Reads it again and locks it. The invoice of a note comes first, as everywhere else, so that a payment or another
+     * note waits for this. Call it before anything else in the transaction is read.
+     */
+    public function lockAgain(): self
+    {
+        if (! $this instanceof Note) {
+            return SalesDocument::query()->lockForUpdate()->findOrFail($this->id);
+        }
+
+        $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($this->original_document_id);
+
+        return self::ofAnyType()->lockForUpdate()->findOrFail($this->id)->setRelation('invoice', $invoice);
+    }
+
+    /**
      * The status of a document of any type, for the guard of its lines.
      */
     public static function statusOf(string $id): ?DocumentStatus
     {
-        return self::query()->withoutGlobalScope(self::ONLY_THIS_TYPE)->whereKey($id)->first(['status'])?->status;
+        return self::ofAnyType()->whereKey($id)->first(['status'])?->status;
     }
 
     /**
-     * Whether an invoice or a credit note was issued with this key, because they share the column.
+     * Whether an invoice or a note was issued with this key, because they share the column.
      */
     public static function isKeyUsed(string $key): bool
     {
-        return self::query()->withoutGlobalScope(self::ONLY_THIS_TYPE)->where('issue_key', $key)->exists();
+        return self::ofAnyType()->where('issue_key', $key)->exists();
     }
 
     /**
@@ -210,9 +259,9 @@ class SalesDocument extends Model
     }
 
     /**
-     * Whether it can have a credit note now. While LHDN is asked to cancel the invoice, that may already have happened.
+     * Whether it can have a credit or debit note now. While LHDN is asked to cancel the invoice, that may already have happened.
      */
-    public function isCreditable(): bool
+    public function canHaveNotes(): bool
     {
         return $this->status === DocumentStatus::Valid && $this->cancel_requested_at === null;
     }
@@ -220,12 +269,33 @@ class SalesDocument extends Model
     /**
      * Call it on a locked invoice, or another request could still change it.
      *
-     * @throws CreditNoteRefusedException
+     * @throws NoteRefusedException
      */
-    public function refuseUnlessCreditable(): void
+    public function refuseUnlessNotesAllowed(DocumentType $type): void
     {
-        if (! $this->isCreditable()) {
-            throw $this->status === DocumentStatus::Valid ? CreditNoteRefusedException::beingCancelled() : CreditNoteRefusedException::notValid();
+        if (! $this->canHaveNotes()) {
+            throw $this->status === DocumentStatus::Valid ? NoteRefusedException::beingCancelled($type) : NoteRefusedException::notValid($type);
+        }
+        if (! MyInvoisConnection::query()->exists()) {
+            throw NoteRefusedException::notConnected($type);
+        }
+        if ($type === DocumentType::CreditNote) {
+            $this->refuseWhileDebitNoteIsUnclear();
+        }
+    }
+
+    /**
+     * A debit note that LHDN was asked to cancel may already be gone there, so nothing can count on its amount.
+     *
+     * @throws NoteRefusedException
+     */
+    public function refuseWhileDebitNoteIsUnclear(?DebitNote $except = null): void
+    {
+        $unclear = $this->activeDebitNotes()->first(
+            fn (DebitNote $debit): bool => $debit->cancel_requested_at !== null && ! $debit->is($except),
+        );
+        if ($unclear !== null) {
+            throw NoteRefusedException::unclear((string) $unclear->number);
         }
     }
 
@@ -260,7 +330,7 @@ class SalesDocument extends Model
      */
     public function lines(): HasMany
     {
-        // Named, because it would follow the name of the model, and a credit note has another one.
+        // Named, because it would follow the name of the model, and a note has another one.
         return $this->hasMany(SalesDocumentLine::class, 'sales_document_id')->orderBy('position');
     }
 
@@ -295,13 +365,43 @@ class SalesDocument extends Model
     }
 
     /**
+     * In the order they were issued, the cancelled ones too.
+     *
+     * @return HasMany<DebitNote, $this>
+     */
+    public function debitNotes(): HasMany
+    {
+        return $this->hasMany(DebitNote::class, 'original_document_id')->orderBy('id');
+    }
+
+    /**
+     * The ones that count.
+     *
+     * @return Collection<int, DebitNote>
+     */
+    public function activeDebitNotes(): Collection
+    {
+        return $this->debitNotes->where('status', '!=', DocumentStatus::Cancelled);
+    }
+
+    /**
+     * What credit notes can still take off, whether it is paid or not.
+     */
+    public function payableLeft(): Number
+    {
+        return (new Number($this->total_payable))
+            ->add($this->sum($this->activeDebitNotes()->pluck('total_payable')->all()))
+            ->sub($this->sum($this->activeCreditNotes()->pluck('total_payable')->all()));
+    }
+
+    /**
      * The attempts to get it to LHDN, with the latest one first.
      *
      * @return HasMany<MyInvoisSubmission, $this>
      */
     public function submissions(): HasMany
     {
-        return $this->hasMany(MyInvoisSubmission::class)->orderByDesc('id');
+        return $this->hasMany(MyInvoisSubmission::class, 'sales_document_id')->orderByDesc('id');
     }
 
     /**
@@ -347,7 +447,7 @@ class SalesDocument extends Model
     }
 
     /**
-     * Uses the sums of withPaidAndCredited() when the query added them, or else the payments and credit notes themselves.
+     * Uses the sums of withBalanceSums() when the query added them, or else the payments and notes themselves.
      */
     public function balance(): InvoiceBalance
     {
@@ -361,6 +461,9 @@ class SalesDocument extends Model
             amountCredited: $hasSums
                 ? new Number($this->amount_credited ?? self::NOTHING)
                 : $this->sum($this->activeCreditNotes()->pluck('total_payable')->all()),
+            amountDebited: $hasSums
+                ? new Number($this->amount_debited ?? self::NOTHING)
+                : $this->sum($this->activeDebitNotes()->pluck('total_payable')->all()),
         );
     }
 
@@ -373,16 +476,19 @@ class SalesDocument extends Model
     }
 
     /**
-     * Lets the database add up the payments and credit notes, for lists that do not show them.
+     * Lets the database add up the payments and notes, for lists that do not show them.
      *
      * @param  CompanyBuilder<self>  $query
      */
     #[Scope]
-    protected function withPaidAndCredited(CompanyBuilder $query): void
+    protected function withBalanceSums(CompanyBuilder $query): void
     {
+        $isActive = fn (Builder $notes) => $notes->where('status', '!=', DocumentStatus::Cancelled);
+
         $query
             ->withSum(['payments as amount_paid' => fn (Builder $payments) => $payments->whereNull('voided_at')], 'amount')
-            ->withSum(['creditNotes as amount_credited' => fn (Builder $notes) => $notes->where('status', '!=', DocumentStatus::Cancelled)], 'total_payable');
+            ->withSum(['creditNotes as amount_credited' => $isActive], 'total_payable')
+            ->withSum(['debitNotes as amount_debited' => $isActive], 'total_payable');
     }
 
     /**

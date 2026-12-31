@@ -2,6 +2,7 @@
 
 namespace App\MyInvois;
 
+use App\Enums\DocumentType;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
@@ -33,8 +34,6 @@ class DocumentService
     private const LONGEST_MESSAGE = 500;
 
     private const PAGE_SIZE = 100;
-
-    private const INVOICE = '01';
 
     // LHDN looked at the request and refused it. Anything else, such as a timeout, says nothing about the document.
     private const REFUSALS = [400, 403, 413, 422];
@@ -82,7 +81,7 @@ class DocumentService
      *
      * @param  list<string>  $otherUuids  documents with the same number from before a correction
      */
-    public function find(#[SensitiveParameter] string $token, string $number, CarbonInterface $issuedAt, array $otherUuids = []): Answer
+    public function find(#[SensitiveParameter] string $token, DocumentType $type, string $number, CarbonInterface $issuedAt, array $otherUuids = []): Answer
     {
         $moment = $issuedAt->toImmutable()->utc();
 
@@ -91,7 +90,7 @@ class DocumentService
                 'issueDateFrom' => $moment->subSecond()->format(self::DATE_FORMAT),
                 'issueDateTo' => $moment->addSecond()->format(self::DATE_FORMAT),
                 'invoiceDirection' => 'Sent',
-                'documentType' => self::INVOICE,
+                'documentType' => $type->lhdnCode(),
                 'pageSize' => self::PAGE_SIZE,
             ]));
         } catch (ConnectionException) {

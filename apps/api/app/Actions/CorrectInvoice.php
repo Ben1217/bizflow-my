@@ -115,7 +115,7 @@ class CorrectInvoice
         $this->invoiceStock->replace($corrected, $user);
 
         $this->queue($corrected);
-        AuditLog::ofInvoice('corrected', $corrected, $user, ['replaced_version' => $invoice->version]);
+        AuditLog::ofDocument('corrected', $corrected, $user, ['replaced_version' => $invoice->version]);
 
         return $corrected;
     }

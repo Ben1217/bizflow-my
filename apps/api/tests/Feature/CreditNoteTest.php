@@ -5,6 +5,7 @@ use App\Actions\FinishCancellation;
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Enums\StockReason;
+use App\Jobs\SubmitInvoice;
 use App\Models\Company;
 use App\Models\CreditNote;
 use App\Models\MyInvoisConnection;
@@ -27,6 +28,9 @@ beforeEach(function () {
     $this->company = Company::factory()->create(COMPANY_DETAILS);
     $this->user = User::factory()->create(['email' => DevelopmentActor::EMAIL]);
     $this->user->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
+    // NoteSubmissionTest is about sending notes to LHDN.
+    Queue::fake([SubmitInvoice::class]);
     $this->base = "/api/companies/{$this->company->id}";
 
     $this->product = productIn($this->company, ['sku' => 'CBL-001', 'name' => 'Network cable', 'track_stock' => true]);
@@ -50,8 +54,11 @@ beforeEach(function () {
     $this->amount = fn (string $amount, int $line = 1): array => ['line' => $line, 'amount' => $amount];
     $this->credit = fn (SalesDocument $invoice, array $lines, string $key = 'note-1', mixed $reason = 'Damaged in transport'): TestResponse => $this
         ->postJson("{$this->base}/invoices/{$invoice->id}/credit-notes", ['reason' => $reason, 'lines' => $lines], ['Idempotency-Key' => $key]);
-    $this->cancelNote = fn (string $id, mixed $reason = 'Entered by mistake'): TestResponse => $this
-        ->postJson("{$this->base}/credit-notes/{$id}/cancel", ['reason' => $reason]);
+    $this->cancelNote = function (string $id, mixed $reason = 'Entered by mistake'): TestResponse {
+        letLhdnRefuse($id);
+
+        return $this->postJson("{$this->base}/credit-notes/{$id}/cancel", ['reason' => $reason]);
+    };
     $this->pay = fn (SalesDocument $invoice, string $amount, string $key = 'pay-1'): TestResponse => $this->postJson(
         "{$this->base}/invoices/{$invoice->id}/payments",
         ['amount' => $amount, 'paid_on' => '2026-12-27', 'method' => '03', 'reference' => null],
@@ -64,7 +71,7 @@ beforeEach(function () {
     $this->stock = fn (): string => DB::table('stock_levels')->where('product_id', $this->product->id)->value('quantity');
     $this->notes = fn (): int => DB::table('sales_documents')->where('type', 'credit_note')->count();
     $this->cancelOnLhdnWebsite = fn (SalesDocument $invoice) => currentCompany()->runFor(
-        $this->company, fn () => app(FinishCancellation::class)->handle($invoice->id, 'At LHDN', now(), null),
+        $this->company, fn () => app(FinishCancellation::class)->handle($invoice, 'At LHDN', now(), null),
     );
 });
 
@@ -82,7 +89,7 @@ test('credits a quantity with the tax of the original line, under a number of it
     $note = ($this->credit)($invoice, [($this->quantity)('2')])->assertCreated()->json('data');
 
     expect($note)->toMatchArray([
-        'number' => 'CN-000001', 'status' => 'not_sent', 'reason' => 'Damaged in transport', 'issue_date' => '2026-12-27',
+        'number' => 'CN-000001', 'status' => 'queued', 'reason' => 'Damaged in transport', 'issue_date' => '2026-12-27',
         'customer_name' => 'Kedai Maju',
         'invoice' => ['id' => $invoice->id, 'number' => $invoice->number, 'status' => 'valid'],
         'tax_subtotals' => [['tax_type_code' => '02', 'taxable' => '20.00', 'tax' => '1.60']],
@@ -172,7 +179,6 @@ test('refuses a key that was used for something else', function (Closure $reques
 
 test('issuing an invoice refuses the key of a credit note', function () {
     ($this->credit)(($this->valid)(), [($this->quantity)('2')], 'shared-key')->assertCreated();
-    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
     $draft = $this->postJson("{$this->base}/invoices", [
         'customer_id' => customerIn($this->company, CUSTOMER_DETAILS)->id, 'due_date' => null, 'payment_terms' => null, 'notes' => null,
         'round_to_five_sen' => false, 'lines' => [($this->line)(['quantity' => '1'])],
@@ -362,7 +368,7 @@ test('the invoice shows its notes, and one that cannot be credited has nothing l
     $id = ($this->credit)($invoice, [($this->quantity)('1')])->assertCreated()->json('data.id');
 
     expect(($this->invoiceState)($invoice)['credit_notes'])->toBe([[
-        'id' => $id, 'number' => 'CN-000001', 'status' => 'not_sent', 'issue_date' => '2026-12-27', 'total_payable' => '10.80',
+        'id' => $id, 'number' => 'CN-000001', 'status' => 'queued', 'issue_date' => '2026-12-27', 'total_payable' => '10.80',
     ]]);
     expect(($this->invoiceState)(issuedIn($this->company)))->toMatchArray(['credit_notes' => [], 'credit_left' => []]);
 });
@@ -505,7 +511,7 @@ test('refuses to cancel a note when the returned goods were sold again, and chan
 
     expect([($this->money)($invoice), ($this->left)($invoice), DB::table('stock_movements')->count(), DB::table('audit_logs')->count()])->toBe($before)
         ->and(($this->stock)())->toBe('2.0000');
-    $this->getJson("{$this->base}/credit-notes/{$note['id']}")->assertJsonPath('data.status', 'not_sent');
+    $this->getJson("{$this->base}/credit-notes/{$note['id']}")->assertJsonPath('data.status', 'rejected');
 
     ($this->moveStock)(StockReason::Receipt, '3');
     ($this->cancelNote)($note['id'])->assertOk();
@@ -554,7 +560,6 @@ test('cancelling a note takes no stock once the invoice is cancelled', function 
 
 test('T-20: an invoice with an active credit note cannot be cancelled', function () {
     $invoice = ($this->valid)();
-    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
     $id = ($this->credit)($invoice, [($this->quantity)('2')])->assertCreated()->json('data.id');
 
     $this->postJson("{$this->base}/invoices/{$invoice->id}/cancel", ['reason' => 'Wrong buyer'])->assertConflict()
@@ -593,20 +598,10 @@ test('a note is never treated as an invoice', function () {
     ($this->cancelNote)($invoice->id)->assertNotFound();
 });
 
-test('nothing sends a note to LHDN, not even the watchdog', function () {
-    Queue::fake();
-    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
-    $invoice = ($this->valid)();
-    $jobs = fn (): int => array_sum(array_map(count(...), Queue::pushedJobs()));
-    // The one of the invoice itself.
-    expect($jobs())->toBe(1);
-    $id = ($this->credit)($invoice, [($this->quantity)('1')])->assertCreated()->json('data.id');
-    // Even if it looked like a lost invoice.
-    DB::table('sales_documents')->where('id', $id)->update(['status' => 'queued', 'queued_at' => now()->subHour()]);
+test('a note that needs attention is not in the list of invoices', function () {
+    $id = ($this->credit)(($this->valid)(), [($this->quantity)('1')])->assertCreated()->json('data.id');
+    letLhdnRefuse($id);
 
-    $this->artisan('myinvois:resume-lost-jobs')->assertSuccessful();
-
-    expect($jobs())->toBe(1);
     $this->getJson("{$this->base}/invoices?status=needs_attention")->assertOk()->assertJsonCount(0, 'data');
 });
 

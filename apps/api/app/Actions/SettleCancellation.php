@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use RedisException;
 
 /**
- * Finds out whether a valid invoice is cancelled at LHDN: after an unclear answer, or because somebody did it on LHDN's
+ * Finds out whether a valid invoice, credit note or debit note is cancelled at LHDN: after an unclear answer, or because somebody did it on LHDN's
  * website. It only reads there, so asking twice does no harm.
  */
 class SettleCancellation
@@ -55,7 +55,7 @@ class SettleCancellation
         if ($answer->kind === ValidationKind::Cancelled) {
             // What LHDN has counts, because of two tries the first one may have worked.
             $reason = $answer->cancelReason ?? $invoice->refresh()->cancel_reason;
-            $this->finishCancellation->handle($invoice->id, $reason, $answer->cancelledAt ?? now(), $user);
+            $this->finishCancellation->handle($invoice, $reason, $answer->cancelledAt ?? now(), $user);
 
             return true;
         }
@@ -69,7 +69,7 @@ class SettleCancellation
     public function forgetOldRequest(string $invoiceId): void
     {
         DB::transaction(function () use ($invoiceId): void {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+            $invoice = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoiceId);
             if ($invoice->status === DocumentStatus::Valid && $invoice->cancel_requested_at !== null && ! $invoice->isBeingCancelled()) {
                 $invoice->forceFill(['cancel_requested_at' => null, 'cancel_reason' => null])->save();
             }

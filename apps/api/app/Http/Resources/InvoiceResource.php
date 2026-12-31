@@ -7,8 +7,8 @@ use App\Enums\PaymentStatus;
 use App\Invoicing\InvoiceTimeline;
 use App\Invoicing\LineCredit;
 use App\Invoicing\TaxSubtotal;
-use App\Models\CreditNote;
 use App\Models\MyInvoisConnection;
+use App\Models\Note;
 use App\Models\SalesDocument;
 use App\MyInvois\TinAdvice;
 use Illuminate\Http\Request;
@@ -52,7 +52,7 @@ class InvoiceResource extends JsonResource
             // Only an issued invoice can be paid, sent to LHDN and cancelled.
             ...($this->status === DocumentStatus::Draft ? ['customer_tin_warning' => $this->tinWarning()] : [
                 ...$this->paymentDetails(),
-                ...$this->creditDetails(),
+                ...$this->noteDetails(),
                 'lhdn' => $this->submission(),
                 'cancellation' => $this->cancellation(),
                 'timeline' => InvoiceTimeline::of($this->resource),
@@ -74,6 +74,7 @@ class InvoiceResource extends JsonResource
             'payment_status' => $this->when($this->status !== DocumentStatus::Cancelled, fn (): PaymentStatus => $balance->status()),
             'amount_paid' => (string) $balance->amountPaid,
             'amount_credited' => (string) $balance->amountCredited,
+            'amount_debited' => (string) $balance->amountDebited,
             'balance' => (string) $balance->balance,
             'refund_due' => (string) $balance->refundDue,
             'payments' => PaymentResource::collection($this->payments),
@@ -83,16 +84,19 @@ class InvoiceResource extends JsonResource
     /**
      * @return array<string, mixed>
      */
-    private function creditDetails(): array
+    private function noteDetails(): array
     {
+        $listed = fn (Note $note): array => [
+            ...$note->only(['id', 'number', 'status']),
+            'issue_date' => $note->issue_date?->toDateString(),
+            'total_payable' => $note->total_payable,
+        ];
+
         return [
-            'credit_notes' => $this->creditNotes->map(fn (CreditNote $note): array => [
-                ...$note->only(['id', 'number', 'status']),
-                'issue_date' => $note->issue_date?->toDateString(),
-                'total_payable' => $note->total_payable,
-            ])->all(),
+            'credit_notes' => $this->creditNotes->map($listed)->all(),
+            'debit_notes' => $this->debitNotes->map($listed)->all(),
             // What the lines still allow, and empty when the invoice cannot have a credit note now.
-            'credit_left' => $this->resource->isCreditable()
+            'credit_left' => $this->resource->canHaveNotes()
                 ? array_map(fn (LineCredit $left): array => $left->toArray(), array_values(LineCredit::leftOn($this->resource)))
                 : [],
         ];

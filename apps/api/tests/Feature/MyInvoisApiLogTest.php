@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\DocumentType;
 use App\Models\Company;
 use App\Models\MyInvoisApiLog;
 use App\MyInvois\AnswerKind;
@@ -29,7 +30,7 @@ beforeEach(function () {
         'login' => fn () => app(IdentityService::class)->logIn('client-1', 'secret-1'),
         'check_tin' => fn () => app(TaxpayerService::class)->check('token-1', 'C2584563222', 'NRIC', '900101015555'),
         'submit' => fn () => app(DocumentService::class)->submit('token-1', '{"email":"customer@example.test"}', 'INV-000001'),
-        'search' => fn () => app(DocumentService::class)->find('token-1', 'INV-000001', now()),
+        'search' => fn () => app(DocumentService::class)->find('token-1', DocumentType::Invoice, 'INV-000001', now()),
         'submission_status' => fn () => app(DocumentService::class)->validation('token-1', 'SUBMISSION1', 'DOCUMENT1'),
         'document_details' => fn () => app(DocumentService::class)->validation('token-1', null, 'DOCUMENT1'),
         'cancel' => fn () => app(DocumentService::class)->cancel('token-1', 'DOCUMENT1', 'Wrong goods'),

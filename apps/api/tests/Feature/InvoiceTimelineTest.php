@@ -24,7 +24,7 @@ beforeEach(function () {
     $this->log = function (string $action, ?User $user = null, ?SalesDocument $invoice = null): void {
         $this->travel(1)->minutes();
         $invoice ??= $this->invoice;
-        currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn () => AuditLog::ofInvoice($action, $invoice, $user));
+        currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn () => AuditLog::ofDocument($action, $invoice, $user));
     };
     $this->setStatus = fn (string $status) => DB::table('sales_documents')->where('id', $this->invoice->id)->update(['status' => $status, 'cancelled_at' => $status === 'cancelled' ? now() : null]);
     $this->timeline = fn (): array => $this->getJson($this->url)->assertOk()->json('data.timeline');
@@ -61,7 +61,7 @@ test('shows each result', function (string $action) {
 test('events of the same moment keep the order in which they were written', function () {
     $this->freezeTime();
     foreach (['sent', 'rejected', 'send_requested', 'sent', 'submitted'] as $action) {
-        currentCompany()->runFor($this->company, fn () => AuditLog::ofInvoice($action, $this->invoice, null));
+        currentCompany()->runFor($this->company, fn () => AuditLog::ofDocument($action, $this->invoice, null));
     }
 
     expect(($this->types)())->toBe(['issued', 'sent', 'rejected', 'send_requested', 'sent', 'submitted']);

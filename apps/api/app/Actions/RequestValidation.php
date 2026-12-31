@@ -12,7 +12,7 @@ use App\MyInvois\RedisUnavailableException;
 use RedisException;
 
 /**
- * Asks LHDN for the result at once, because the user wants to know it. Without one the app goes on asking by itself. A
+ * Asks LHDN for the result of an invoice, credit note or debit note at once, because the user wants to know it. Without one the app goes on asking by itself. A
  * valid invoice may be cancelled at LHDN meanwhile, and only the user asks about that.
  */
 class RequestValidation
@@ -39,7 +39,7 @@ class RequestValidation
             $this->askWhetherCancelled($invoice);
         }
 
-        return $invoice->refresh()->load(SalesDocument::SHOWN_RELATIONS);
+        return $invoice->refresh()->load($invoice::SHOWN_RELATIONS);
     }
 
     private function askForResult(SalesDocument $invoice): void
@@ -53,8 +53,8 @@ class RequestValidation
             report($exception);
 
             match ($this->checkValidation->leaveToWatchdog($invoice->id)) {
-                true => throw RedisUnavailableException::checkedLater(),
-                false => throw RedisUnavailableException::notCheckedAgain(),
+                true => throw RedisUnavailableException::checkedLater($invoice->type),
+                false => throw RedisUnavailableException::notCheckedAgain($invoice->type),
                 null => null,
             };
         }
@@ -63,11 +63,11 @@ class RequestValidation
     private function askWhetherCancelled(SalesDocument $invoice): void
     {
         try {
-            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked();
+            $isCancelled = $this->settleCancellation->handle($invoice) ?? throw CannotCancelException::notChecked($invoice->type);
         } catch (RedisException $exception) {
             report($exception);
 
-            throw RedisUnavailableException::validNotChecked();
+            throw RedisUnavailableException::validNotChecked($invoice->type);
         }
         if (! $isCancelled) {
             $this->settleCancellation->forgetOldRequest($invoice->id);

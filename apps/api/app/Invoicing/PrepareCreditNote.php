@@ -13,7 +13,7 @@ use RoundingMode;
  * Works out a credit note without saving anything, or refuses it with every line that goes over its limit.
  *
  * Every credit is a share of what is left, and not of the original. That way all credit notes of an invoice together are
- * never more than the invoice, however they are rounded, and the last one takes exactly the rest.
+ * never more than the invoice and its debit notes, however they are rounded, and the last one takes exactly the rest.
  *
  * @phpstan-type CreditLineInput array{line: int, quantity?: numeric-string, goods_returned?: bool, amount?: numeric-string}
  */
@@ -21,21 +21,16 @@ class PrepareCreditNote
 {
     private const DECIMALS = 2;
 
+    private const PRICE_DECIMALS = 4;
+
     private const ONE_PERCENT = '0.01';
-
-    // LHDN's code for "one", because a credited amount has no unit of its own.
-    private const UNIT_OF_AN_AMOUNT = 'C62';
-
-    private const COPIED = [
-        'product_id', 'description', 'classification_code', 'tax_rate_id', 'tax_name', 'tax_type_code', 'tax_percentage', 'tax_exemption_reason',
-    ];
 
     /**
      * @param  list<CreditLineInput>  $lines
      *
      * @throws ValidationException
      */
-    public function handle(SalesDocument $invoice, array $lines): PreparedCreditNote
+    public function handle(SalesDocument $invoice, array $lines): PreparedNote
     {
         $left = LineCredit::leftOn($invoice);
         $this->refuseOverLimit($lines, $left);
@@ -86,17 +81,22 @@ class PrepareCreditNote
         $taxable = $this->round($quantity === null
             ? new Number($input['amount'] ?? '0')
             : $left->taxable->mul($quantity)->div($left->quantity));
-        // With a price of 3.3333, the last of three units is a sen more than its price.
-        $gross = $quantity === null ? $taxable : max($taxable, $this->round((new Number($quantity))->mul($line->unit_price)));
+        $gross = $quantity === null ? $taxable : $this->round((new Number($quantity))->mul($line->unit_price));
+        $price = $quantity === null ? $taxable : new Number($line->unit_price);
+        if ($quantity !== null && $gross->compare($taxable) < 0) {
+            // A debit note made the units dearer. Or, with a price of 3.3333, the last of three units is a sen more.
+            $gross = $taxable;
+            $price = $taxable->div($quantity)->round(self::PRICE_DECIMALS, RoundingMode::HalfAwayFromZero);
+        }
         $tax = $this->tax($line, $taxable, $left);
 
         return [
-            ...$line->only(self::COPIED),
+            ...$line->only(PreparedNote::COPIED),
             'original_line_id' => $line->id,
             'goods_returned' => $quantity === null ? null : $input['goods_returned'] ?? false,
-            'unit_code' => $quantity === null ? self::UNIT_OF_AN_AMOUNT : $line->unit_code,
+            'unit_code' => $quantity === null ? PreparedNote::UNIT_OF_AN_AMOUNT : $line->unit_code,
             'quantity' => $quantity ?? '1',
-            'unit_price' => $quantity === null ? (string) $taxable : $line->unit_price,
+            'unit_price' => (string) $price,
             'discount' => (string) $gross->sub($taxable),
             'gross' => (string) $gross,
             'taxable' => (string) $taxable,
@@ -121,16 +121,17 @@ class PrepareCreditNote
      *
      * @throws ValidationException
      */
-    private function total(SalesDocument $invoice, array $rows): PreparedCreditNote
+    private function total(SalesDocument $invoice, array $rows): PreparedNote
     {
         $excludingTax = $this->sum(array_column($rows, 'taxable'));
         $tax = $this->sum(array_column($rows, 'tax'));
         $includingTax = $excludingTax->add($tax);
 
         // An invoice that was rounded to five sen has a slightly different total, and the credit notes must meet that one.
-        $notes = $invoice->activeCreditNotes();
-        $payableLeft = (new Number($invoice->total_payable))->sub($this->sum($notes->pluck('total_payable')->all()));
-        $includingTaxLeft = (new Number($invoice->total_including_tax))->sub($this->sum($notes->pluck('total_including_tax')->all()));
+        $payableLeft = $invoice->payableLeft();
+        $includingTaxLeft = (new Number($invoice->total_including_tax))
+            ->add($this->sum($invoice->activeDebitNotes()->pluck('total_including_tax')->all()))
+            ->sub($this->sum($invoice->activeCreditNotes()->pluck('total_including_tax')->all()));
         $payable = $includingTax->compare($includingTaxLeft) === 0 ? $payableLeft : min($includingTax, $payableLeft);
 
         if ($payable->compare(0) <= 0) {
@@ -139,7 +140,7 @@ class PrepareCreditNote
             ]);
         }
 
-        return new PreparedCreditNote($rows, [
+        return new PreparedNote($rows, [
             'total_excluding_tax' => (string) $excludingTax,
             'total_tax' => (string) $tax,
             'total_including_tax' => (string) $includingTax,

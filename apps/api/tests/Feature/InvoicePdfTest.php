@@ -1,12 +1,18 @@
 <?php
 
+use App\Actions\CreateCreditNote;
+use App\Actions\CreateDebitNote;
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Invoicing\InvoicePdf;
+use App\Invoicing\QrCode;
 use App\Jobs\FetchValidationResult;
 use App\Jobs\SubmitInvoice;
 use App\Models\Company;
 use App\Models\MyInvoisConnection;
+use App\Models\MyInvoisSubmission;
+use App\Models\Note;
+use App\Models\SalesDocument;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Filesystem\Filesystem;
@@ -16,6 +22,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Smalot\PdfParser\Page;
@@ -414,3 +421,182 @@ test('the PDF leaves out the ID number of a seller who is a person', function ()
         ->toContain('C2584563222')
         ->not->toContain('900101015555', 'Registrationnumber');
 });
+
+/*
+ * Credit and debit notes
+ */
+
+dataset('both kinds of note', [
+    'credit note' => ['credit-note', 'CN-000001', 'Total credited'],
+    'debit note' => ['debit-note', 'DN-000001', 'Total debited'],
+]);
+
+/**
+ * @param  list<array<string, mixed>>  $lines
+ */
+function noteOf(string $kind, SalesDocument $invoice, array $lines, string $reason = 'Agreed with Ali'): Note
+{
+    $action = ['credit-note' => CreateCreditNote::class, 'debit-note' => CreateDebitNote::class][$kind];
+
+    return currentCompany()->runFor(test()->company, fn (): Note => whileConnected(
+        fn (): Note => app($action)->handle($invoice, $reason, $lines, (string) Str::uuid(), User::factory()->create()),
+    ));
+}
+
+function downloadNote(Note $note): TestResponse
+{
+    return test()->get('/api/companies/'.test()->company->id."/{$note->type->folder()}/{$note->id}/pdf");
+}
+
+/**
+ * What LHDN answered about the note, which has another ID there than its invoice.
+ *
+ * @param  array<string, mixed>  $changes
+ */
+function letLhdnAccept(Note $note, array $changes = []): void
+{
+    currentCompany()->runFor(test()->company, function () use ($note, $changes): void {
+        (new MyInvoisSubmission)->forceFill([
+            'sales_document_id' => $note->id, 'status' => 'accepted', 'issued_at' => '2026-12-26 17:00:00', 'answered_at' => now(),
+            'document_uuid' => 'NOTE1', 'long_id' => 'LONG2', 'validated_at' => '2026-12-26 17:30:00',
+        ])->save();
+        $note->forceFill(['status' => 'valid', ...$changes])->save();
+    });
+}
+
+test('downloads the PDF of a note, with the number of its invoice and the reason', function (string $kind, string $number, string $total) {
+    $invoice = validIn($this->company, changes: ['lines' => [($this->line)(), ($this->line)(['description' => 'Installation'])], 'notes' => 'Only on the invoice']);
+
+    $response = downloadNote(noteOf($kind, $invoice, [['line' => 2, 'amount' => '10.00']], "Agreed with Ali\nOn the phone"))
+        ->assertHeader('Content-Type', 'application/pdf')
+        ->assertHeader('Content-Disposition', "attachment; filename={$number}.pdf")
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $name = ucfirst(str_replace('-', ' ', $kind));
+    expect($response->headers->get('Cache-Control'))->toContain('no-store')->toContain('private');
+    $pages = pdfPages($response);
+    expect($pages)->toHaveCount(1);
+    foreach ([
+        "{$name} number {$number}", 'For invoice INV-000001', 'Issue date 27 Dec 2026', "{$name} {$number}", 'Page 1 of 1',
+        'Syarikat Contoh Sdn. Bhd.', 'C2584563222', 'Kedai Maju', 'C2584563200',
+        'Reason', 'Agreed with Ali', 'On the phone',
+        // The second line of the invoice, for RM 10.00 with 8% tax.
+        '2 Installation', 'Service Tax 8%', 'Total excluding tax RM 10.00', 'Tax RM 0.80', "{$total} RM 10.80",
+    ] as $text) {
+        expect($pages[0])->toContain(withoutSpaces($text));
+    }
+    expect($pages[0])->not->toContain('Invoicenumber')->not->toContain('Totalpayable')->not->toContain('Networkcable')
+        ->not->toContain('Onlyontheinvoice')->not->toContain('201901234567');
+})->with('both kinds of note');
+
+test('the PDF of a credit note says how much of each line is credited', function () {
+    $invoice = validIn($this->company, changes: ['lines' => [($this->line)(), ($this->line)(['description' => 'Installation'])]]);
+
+    $page = pdfPages(downloadNote(noteOf('credit-note', $invoice, [
+        ['line' => 1, 'quantity' => '2', 'goods_returned' => true], ['line' => 2, 'amount' => '5.00'],
+    ])))[0];
+
+    // 2 of RM 19.90 with 8% tax, and RM 5.00 with 8% tax.
+    expect($page)->toContain('Credited')
+        ->toMatch('/1NetworkcableServiceTax8%2MTR39\.803\.1842\.98/')
+        ->toMatch('/2InstallationServiceTax8%Amountonly5\.000\.405\.40/')
+        ->toContain('RM48.38');
+});
+
+test('the PDF of a debit note has no column for a quantity', function () {
+    $note = noteOf('debit-note', validIn($this->company), [['line' => 1, 'amount' => '5.00']]);
+
+    expect(pdfPages(downloadNote($note))[0])->not->toContain('Credited')->not->toContain('Quantity')->not->toContain('Amountonly');
+});
+
+test('a note gets its own QR code and LHDN ID, and never those of its invoice', function (string $kind) {
+    $note = noteOf($kind, validIn($this->company), [['line' => 1, 'amount' => '10.00']]);
+    $before = downloadNote($note);
+    expect(pdfPages($before)[0])->not->toContain('LHDNdocumentID')->and(qrCodesIn($before))->toBe([]);
+
+    config(['myinvois.portal_url' => 'https://portal.test']);
+    $printed = [];
+    View::composer('pdf.invoice', function (Illuminate\View\View $view) use (&$printed): void {
+        $printed[] = $view->getData()['qrCode'];
+    });
+    letLhdnAccept($note);
+    $response = downloadNote($note);
+
+    expect($printed)->toBe([QrCode::image('https://portal.test/NOTE1/share/LONG2')])
+        ->and(pdfPages($response)[0])->toContain('LHDNdocumentIDNOTE1')->not->toContain('DOCUMENT1')
+        ->toContain('SenttoLHDN26Dec2026,5:00pmUTC(27Dec2026,1:00amMalaysiantime)')
+        ->toContain('ValidatedbyLHDN27Dec2026,1:30am')
+        ->and(qrCodesIn($response))->toHaveCount(1);
+})->with('both kinds of note');
+
+test('a cancelled note says so and has no QR code', function (string $kind) {
+    $note = noteOf($kind, validIn($this->company), [['line' => 1, 'amount' => '10.00']]);
+    letLhdnAccept($note, ['status' => 'cancelled', 'cancelled_at' => '2026-12-27 17:30:00', 'cancel_reason' => 'Secret of Ali']);
+
+    $response = downloadNote($note);
+
+    expect(pdfPages($response)[0])->toContain('CANCELLED')->toContain('Cancelledon28Dec2026,1:30am')->not->toContain('SecretofAli')
+        ->and(qrCodesIn($response))->toBe([]);
+})->with('both kinds of note');
+
+test('the PDF of a note stays the same when the invoice is cancelled or the company changes later', function (string $kind) {
+    $invoice = validIn($this->company);
+    $note = noteOf($kind, $invoice, [['line' => 1, 'amount' => '10.00']]);
+    $before = pdfPages(downloadNote($note));
+
+    $this->company->update(['name' => 'New company', 'tin' => 'C1']);
+    currentCompany()->runFor($this->company, fn () => $invoice->forceFill(['status' => 'cancelled', 'cancelled_at' => now()])->save());
+
+    expect(pdfPages(downloadNote($note)))->toBe($before);
+})->with('both kinds of note');
+
+test('a long note repeats the headings, shows every line once, and ends with the totals', function (string $kind, string $number, string $total) {
+    $lines = array_map(fn (int $line): array => ($this->line)(['description' => sprintf('Item-%03d-end', $line)]), range(1, 100));
+    $note = noteOf($kind, validIn($this->company, changes: ['lines' => $lines]), array_map(fn (int $line): array => ['line' => $line, 'amount' => '1.00'], range(1, 100)));
+
+    $pages = pdfPages(downloadNote($note));
+
+    $count = count($pages);
+    expect($count)->toBeGreaterThan(1);
+    foreach ($pages as $index => $page) {
+        expect($page)->toContain('Page'.($index + 1)."of{$count}")->toContain($number)
+            ->and(str_contains($page, 'InvoicelineDescription'))->toBe(str_contains($page, 'Item-'));
+    }
+    preg_match_all('/Item-(\d{3})-end/', implode('', $pages), $found);
+    expect($found[1])->toBe(array_map(fn (int $line): string => sprintf('%03d', $line), range(1, 100)))
+        ->and($pages[$count - 1])->toContain(withoutSpaces("{$total} RM 108.00"));
+})->with('both kinds of note');
+
+test('T-29: the reason of a note is printed completely and never read as HTML', function (string $kind) {
+    $evil = '<script type="text/php">echo 1;</script><b>bold</b> <img src="http://example.test/x.png"> &amp; {{ 7*7 }} 谢谢';
+    $reason = mb_str_pad($evil, 300, 'Abcdefghij');
+
+    expect(pdfPages(downloadNote(noteOf($kind, validIn($this->company), [['line' => 1, 'amount' => '1.00']], $reason)))[0])
+        ->toContain(withoutSpaces($reason));
+})->with('both kinds of note');
+
+test('T-24: a user from another company cannot download the PDF of a note', function (string $kind) {
+    $note = noteOf($kind, validIn($this->company), [['line' => 1, 'amount' => '10.00']]);
+    $path = "{$note->type->folder()}/{$note->id}/pdf";
+    $outsider = User::factory()->create();
+    $outsider->companies()->attach($this->otherCompany, ['role' => CompanyRole::Owner]);
+    // The note has a PDF, so a 404 below is not about a missing one.
+    downloadNote($note)->assertOk();
+
+    $this->actingAs($outsider);
+
+    $this->get("/api/companies/{$this->otherCompany->id}")->assertOk();
+    foreach ([$this->company, $this->otherCompany] as $company) {
+        $response = $this->get("/api/companies/{$company->id}/{$path}")->assertNotFound();
+        expect($response->getContent())->not->toContain('%PDF');
+    }
+})->with('both kinds of note');
+
+test('T-24: the PDF of a note is only found in its own company and under its own kind', function (string $kind) {
+    $note = noteOf($kind, validIn($this->company), [['line' => 1, 'amount' => '10.00']]);
+    $folder = $kind === 'credit-note' ? 'debit-notes' : 'credit-notes';
+
+    $this->get("/api/companies/{$this->otherCompany->id}/{$note->type->folder()}/{$note->id}/pdf")->assertNotFound();
+    $this->get("/api/companies/{$this->company->id}/{$folder}/{$note->id}/pdf")->assertNotFound();
+    $this->get("{$this->url}/{$note->id}/pdf")->assertNotFound();
+})->with('both kinds of note');
