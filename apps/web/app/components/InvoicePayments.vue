@@ -19,6 +19,7 @@ const isRefundDue = computed(() => !isCancelled.value && Number(invoice.refund_d
 
 const summary = computed(() => [
   { label: 'Payment status', value: invoice.payment_status && paymentStatusLabel(invoice.payment_status), isShown: !isCancelled.value },
+  { label: 'Amount debited', value: `RM ${formatMoney(invoice.amount_debited ?? '')}`, isShown: Number(invoice.amount_debited ?? 0) > 0 },
   { label: 'Amount credited', value: `RM ${formatMoney(invoice.amount_credited ?? '')}`, isShown: Number(invoice.amount_credited ?? 0) > 0 },
   { label: 'Amount paid', value: `RM ${formatMoney(invoice.amount_paid ?? '')}`, isShown: true },
   { label: 'Balance', value: `RM ${formatMoney(invoice.balance ?? '')}`, isShown: !isCancelled.value },
@@ -65,7 +66,7 @@ function onRecorded(changed: Invoice) {
       </div>
     </dl>
     <p v-if="isRefundDue">
-      The customer paid more than is owed after the credit notes. This app does not record refunds yet.
+      The customer paid more than is owed now. This app does not record refunds yet.
     </p>
     <button
       v-if="canRecord"

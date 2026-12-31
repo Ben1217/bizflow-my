@@ -1,42 +1,52 @@
 <script setup lang="ts">
-import type { Invoice } from '~/composables/useInvoiceForm'
+import type { ListedNote } from '~/composables/useInvoiceForm'
+import type { NoteNoun } from '~/composables/useNote'
 
-const { invoice } = defineProps<{ invoice: Invoice }>()
+const { noun, notes = [] } = defineProps<{
+  noun: NoteNoun
+  invoiceId: string
+  notes?: ListedNote[]
+  canCreate: boolean
+  // What this kind of note does.
+  explanation: string
+  // Why there cannot be another one, if the user should know.
+  closedReason?: string
+}>()
 
-const paths = useCompanyPaths()
-
-const canCredit = computed(() => hasCreditLeft(invoice))
-const hasNotes = computed(() => (invoice.credit_notes?.length ?? 0) > 0)
+const folder = documentFolder(noun)
+const folderUrl = `${useCompanyPaths().page}/${folder}`
+const headingId = `${folder}-heading`
+const heading = computed(() => `${noun.charAt(0).toUpperCase()}${noun.slice(1)}s`)
 </script>
 
 <template>
   <section
-    v-if="canCredit || hasNotes"
-    aria-labelledby="credit-notes-heading"
+    v-if="canCreate || notes.length > 0"
+    :aria-labelledby="headingId"
   >
-    <h2 id="credit-notes-heading">
-      Credit notes
+    <h2 :id="headingId">
+      {{ heading }}
     </h2>
-    <p v-if="canCredit">
-      A credit note lowers what the customer owes, and this invoice stays as it is.
+    <p v-if="canCreate">
+      {{ explanation }}
     </p>
-    <p v-if="canCredit">
+    <p v-if="canCreate">
       <NuxtLink
-        :to="{ path: `${paths.page}/credit-notes/new`, query: { invoice: invoice.id } }"
+        :to="{ path: `${folderUrl}/new`, query: { invoice: invoiceId } }"
         class="link"
       >
-        Create credit note
+        Create {{ noun }}
       </NuxtLink>
     </p>
-    <p v-else-if="invoice.status === 'valid' && !invoice.cancellation?.requested_at">
-      Everything on this invoice is credited.
+    <p v-else-if="closedReason">
+      {{ closedReason }}
     </p>
     <!-- Can get the focus, so that the arrow keys can scroll it on a small screen. -->
     <div
-      v-if="hasNotes"
+      v-if="notes.length > 0"
       class="table-frame"
       role="region"
-      aria-labelledby="credit-notes-heading"
+      :aria-labelledby="headingId"
       tabindex="0"
     >
       <table>
@@ -61,7 +71,7 @@ const hasNotes = computed(() => (invoice.credit_notes?.length ?? 0) > 0)
         </thead>
         <tbody>
           <tr
-            v-for="note in invoice.credit_notes"
+            v-for="note in notes"
             :key="note.id"
             :class="{ cancelled: note.status === 'cancelled' }"
           >
@@ -70,14 +80,14 @@ const hasNotes = computed(() => (invoice.credit_notes?.length ?? 0) > 0)
               class="amount"
             >
               <NuxtLink
-                :to="`${paths.page}/credit-notes/${note.id}`"
+                :to="`${folderUrl}/${note.id}`"
                 class="link"
               >
                 {{ note.number }}
               </NuxtLink>
             </th>
             <td class="status">
-              {{ creditNoteStatusLabel(note.status) }}
+              {{ noteStatusLabel(note.status) }}
             </td>
             <td class="amount">
               {{ formatDate(note.issue_date) }}

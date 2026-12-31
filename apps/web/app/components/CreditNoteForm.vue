@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { CreditNote } from '~/composables/useCreditNote'
 import type { ReviewedCreditNote } from '~/composables/useCreditNoteForm'
 import type { Invoice } from '~/composables/useInvoiceForm'
 
@@ -24,6 +23,15 @@ const issueKey = crypto.randomUUID()
 
 const message = computed(() => fieldErrors.value.lines?.join(' ') ?? requestError.value)
 
+const remarks = computed(() => Object.fromEntries((reviewed.value?.input ?? []).map(({ line, quantity, goods_returned: returned }) => {
+  const details = invoice.lines[line - 1]
+  const goods = details?.product_id ? `, goods ${returned ? 'came back' : 'did not come back'}` : ''
+  return [line, quantity === undefined ? 'Amount only' : `${formatQuantity(quantity)} ${details?.unit_code}${goods}`]
+})))
+const goodsHint = computed(() => reviewed.value?.input.some(({ goods_returned: returned }) => returned)
+  ? 'The goods that came back are added to the stock again, if the invoice took them from the stock.'
+  : undefined)
+
 async function focusFirstProblem() {
   await nextTick()
   const marked = formElement.value?.querySelector<HTMLElement>('[aria-invalid="true"]')
@@ -46,11 +54,11 @@ async function onRefused(errors: FieldErrors) {
   await focusFirstProblem()
 }
 
-async function onIssued(note: CreditNote) {
+async function onIssued(id: string) {
   isIssued.value = true
-  useJustIssuedNote().value = note.id
+  useJustIssuedNote().value = id
   // Going back then leads to the invoice, and not to a form that could issue the same again.
-  await navigateTo(`${paths.page}/credit-notes/${note.id}`, { replace: true })
+  await navigateTo(`${paths.page}/credit-notes/${id}`, { replace: true })
 }
 </script>
 
@@ -105,11 +113,15 @@ async function onIssued(note: CreditNote) {
       </NuxtLink>
     </div>
   </form>
-  <IssueCreditNoteDialog
+  <IssueNoteDialog
     v-if="reviewed"
+    noun="credit note"
+    final-label="Total credited"
+    :remarks="remarks"
+    :hint="goodsHint"
     :url="`${url}/credit-notes`"
     :invoice="invoice"
-    :credit-note="reviewed"
+    :reviewed="reviewed"
     :issue-key="issueKey"
     @issued="onIssued"
     @refused="onRefused"

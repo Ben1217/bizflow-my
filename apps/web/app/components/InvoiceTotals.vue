@@ -3,7 +3,7 @@ const { totals, showsRounding, finalLabel = 'Total payable' } = defineProps<{
   // Empty while a line cannot be calculated yet.
   totals: Omit<InvoiceAmounts, 'lines'> | null
   showsRounding: boolean
-  // Nobody pays the total of a credit note.
+  // Nobody pays the total of a credit or debit note.
   finalLabel?: string
 }>()
 

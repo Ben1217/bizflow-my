@@ -51,6 +51,10 @@ const note = {
   ],
   tax_subtotals: [], total_excluding_tax: '120.00', total_tax: '9.60', total_including_tax: '129.60', rounding: '0.00', total_payable: '129.60',
   cancelled_at: null as string | null, cancel_reason: null as string | null,
+  lhdn: {
+    is_connected: true, uuid: null, submitted_at: null, validated_at: null, validation_link: null, errors: [], problem: null, retry_at: null, attention: null,
+  },
+  cancel_requested_at: null, cancellable_until: null, is_too_late_to_cancel: false,
 }
 const cancelledNote = { ...note, status: 'cancelled', version: 2, cancelled_at: '2026-12-27T02:00:00.000000Z', cancel_reason: 'Entered by mistake' }
 const preview = {

@@ -1,12 +1,18 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="AnyDocument extends Invoice | Note">
 import type { Invoice, InvoiceSubmission } from '~/composables/useInvoiceForm'
+import type { DocumentNoun, Note } from '~/composables/useNote'
 
-const { invoice, submission } = defineProps<{ invoice: Invoice, submission: InvoiceSubmission }>()
-const emit = defineEmits<{ updated: [invoice: Invoice], sent: [] }>()
+const { noun, invoice, submission } = defineProps<{
+  noun: DocumentNoun
+  // Or a credit or debit note, see the noun.
+  invoice: AnyDocument
+  submission: InvoiceSubmission
+}>()
+const emit = defineEmits<{ updated: [invoice: AnyDocument], sent: [] }>()
 
 const paths = useCompanyPaths()
-const invoiceUrl = `${paths.api}/invoices/${encodeURIComponent(invoice.id)}`
-const { requestError, isPending, isDelayed, request } = useRecordRequests('invoice')
+const invoiceUrl = `${paths.api}/${documentFolder(noun)}/${encodeURIComponent(invoice.id)}`
+const { requestError, isPending, isDelayed, request } = useRecordRequests(noun)
 const heading = useTemplateRef('heading')
 const message = ref('')
 const isChecking = ref(false)
@@ -16,7 +22,7 @@ let isShowing = false
 const attentionText = computed(() => {
   switch (submission.attention) {
     case 'reconciliation':
-      return 'It is not clear whether LHDN has this invoice.'
+      return `It is not clear whether LHDN has this ${noun}.`
     case 'login_refused':
       return 'LHDN refused the login details of this company.'
     case 'unexpected':
@@ -31,7 +37,7 @@ const attentionText = computed(() => {
 const waitingText = computed(() => {
   switch (submission.problem) {
     case 'login_refused':
-      return 'Not sent: LHDN refused the login details of this company. Replace them, and then send the invoice.'
+      return `Not sent: LHDN refused the login details of this company. Replace them, and then send the ${noun}.`
     case 'unavailable':
       return submission.retry_at
         ? `LHDN could not be reached. The app tries again by itself at ${formatDateTime(submission.retry_at)}.`
@@ -39,16 +45,16 @@ const waitingText = computed(() => {
     case 'unexpected':
       return 'Not sent, because something went wrong in this app. Try to send it again.'
     default:
-      return 'LHDN has not received this invoice yet.'
+      return `LHDN has not received this ${noun} yet.`
   }
 })
 
 const reconciliationText = computed(() => {
   if (submission.problem === 'not_found') {
-    return 'The app sent this invoice without a clear answer. A later search shows that LHDN does not have this invoice.'
+    return `The app sent this ${noun} without a clear answer. A later search shows that LHDN does not have this ${noun}.`
   }
   const next = submission.retry_at ? ` The app looks for it again at ${formatDateTime(submission.retry_at)}.` : ''
-  return `The app sent this invoice, but could not find out whether LHDN received it.${next}`
+  return `The app sent this ${noun}, but could not find out whether LHDN received it.${next}`
 })
 
 const resultText = computed(() => {
@@ -59,11 +65,11 @@ const resultText = computed(() => {
     case 'login_refused':
       return 'LHDN refused the login details of this company, so the app cannot ask for the result. Replace them, and then check again.'
     case 'cancelled':
-      return 'This invoice was cancelled on the website of LHDN.'
+      return `This ${noun} was cancelled on the website of LHDN.`
     case 'unexpected':
       return 'The result is not known, because something went wrong in this app. Try to check it again.'
     case 'reasons_missing':
-      return `LHDN says that this invoice is invalid, but the reasons could not be loaded yet. ${next}`
+      return `LHDN says that this ${noun} is invalid, but the reasons could not be loaded yet. ${next}`
     case 'unavailable':
       return `LHDN gave no clear answer about whether it is valid. ${next}`
     default:
@@ -71,9 +77,12 @@ const resultText = computed(() => {
   }
 })
 
+// A new note takes the place of a refused one.
+const canBeSent = computed(() => noun === 'invoice' || !isRefusedNote(invoice.status))
+
 const isWithLhdn = computed(() => ['submitted', 'valid', 'invalid', 'cancelled'].includes(invoice.status))
 
-async function show(changed: Invoice, text: string) {
+async function show(changed: AnyDocument, text: string) {
   isShowing = true
   emit('updated', changed)
   message.value = text
@@ -88,7 +97,7 @@ watch(() => invoice.status, async (status, previous) => {
   if (isShowing || !['queued', 'submitted'].includes(previous)) {
     return
   }
-  message.value = `The status is now ${invoiceStatusLabel(status)}.`
+  message.value = `The status is now ${noteStatusLabel(status)}.`
   const focused = document.activeElement
   await nextTick()
   if (focused && !focused.isConnected) {
@@ -98,11 +107,11 @@ watch(() => invoice.status, async (status, previous) => {
 
 async function send() {
   message.value = ''
-  const response = await request<{ data: Invoice }>(`${invoiceUrl}/send`, 'POST', undefined, { action: 'sent' })
+  const response = await request<{ data: AnyDocument }>(`${invoiceUrl}/send`, 'POST', undefined, { action: 'sent' })
   if (response?.body) {
     const { data } = response.body
     emit('sent')
-    await show(data, data.status === 'queued' ? 'The invoice is being sent. This page shows the result by itself.' : '')
+    await show(data, data.status === 'queued' ? `The ${noun} is being sent. This page shows the result by itself.` : '')
   }
   else if (isDelayed.value) {
     emit('sent')
@@ -113,7 +122,7 @@ async function send() {
 /** The server saved a part, so the page shows how the invoice stands now, below the message. */
 async function showDelayed() {
   try {
-    const { data } = await $fetch<{ data: Invoice }>(invoiceUrl)
+    const { data } = await $fetch<{ data: AnyDocument }>(invoiceUrl)
     await show(data, '')
   }
   catch {
@@ -123,10 +132,10 @@ async function showDelayed() {
 
 async function askLhdn() {
   message.value = ''
-  const response = await request<{ data: Invoice }>(`${invoiceUrl}/check`, 'POST', undefined, { action: 'checked' })
+  const response = await request<{ data: AnyDocument }>(`${invoiceUrl}/check`, 'POST', undefined, { action: 'checked' })
   if (response?.body) {
     const { data } = response.body
-    const sameText = data.status === 'valid' ? 'LHDN still says that this invoice is valid.' : 'There is no result yet.'
+    const sameText = data.status === 'valid' ? `LHDN still says that this ${noun} is valid.` : 'There is no result yet.'
     await show(data, data.status === invoice.status ? sameText : 'The status has changed.')
   }
   else if (isDelayed.value) {
@@ -139,7 +148,7 @@ async function check() {
   message.value = ''
   requestError.value = ''
   try {
-    const { data } = await $fetch<{ data: Invoice }>(invoiceUrl)
+    const { data } = await $fetch<{ data: AnyDocument }>(invoiceUrl)
     await show(data, data.status === invoice.status ? 'The status has not changed.' : 'The status has changed.')
   }
   catch {
@@ -181,7 +190,7 @@ async function check() {
     <template v-if="isWithLhdn">
       <template v-if="invoice.status === 'valid'">
         <p>
-          LHDN confirmed that this invoice is valid<template v-if="submission.validated_at">
+          LHDN confirmed that this {{ noun }} is valid<template v-if="submission.validated_at">
             on {{ formatDateTime(submission.validated_at) }}
           </template>.
         </p>
@@ -193,25 +202,25 @@ async function check() {
           class="link"
         >View on LHDN’s website (opens in a new tab)</a>
         <p v-else>
-          LHDN gave no link to this invoice, so the PDF has no QR code.
+          LHDN gave no link to this {{ noun }}, so the PDF has no QR code.
         </p>
       </template>
       <p v-else-if="invoice.status === 'cancelled'">
-        This invoice is cancelled, so it does not count as an e-Invoice.
+        This {{ noun }} is cancelled, so it does not count as an e-Invoice.
       </p>
       <template v-else-if="invoice.status === 'invalid'">
-        <p>LHDN found this invoice invalid, so it does not count as an e-Invoice and cannot be sent again as it is:</p>
+        <p>LHDN found this {{ noun }} invalid, so it does not count as an e-Invoice and cannot be sent again as it is:</p>
         <InvoiceSubmissionErrors :errors="submission.errors" />
       </template>
       <template v-else>
         <p v-if="submission.submitted_at">
-          LHDN received this invoice on {{ formatDateTime(submission.submitted_at) }}.
+          LHDN received this {{ noun }} on {{ formatDateTime(submission.submitted_at) }}.
         </p>
         <p v-if="submission.is_connected">
           {{ resultText }}
         </p>
         <p v-else>
-          This company is not connected to MyInvois, so the app cannot ask LHDN whether the invoice is valid.
+          This company is not connected to MyInvois, so the app cannot ask LHDN whether the {{ noun }} is valid.
         </p>
         <NuxtLink
           v-if="!submission.is_connected || submission.problem === 'login_refused'"
@@ -243,14 +252,14 @@ async function check() {
     </template>
     <template v-else>
       <template v-if="invoice.status === 'rejected'">
-        <p>LHDN rejected this invoice:</p>
+        <p>LHDN rejected this {{ noun }}:</p>
         <InvoiceSubmissionErrors :errors="submission.errors" />
       </template>
       <template v-else-if="invoice.status === 'needs_reconciliation'">
         <p>{{ reconciliationText }}</p>
         <p>
           To avoid a duplicate, the app does not send it again by itself. The button below searches first, and sends the
-          invoice only if LHDN does not have it.
+          {{ noun }} only if LHDN does not have it.
         </p>
       </template>
       <p v-else-if="submission.is_connected">
@@ -258,7 +267,7 @@ async function check() {
       </p>
 
       <p v-if="!submission.is_connected">
-        This company is not connected to MyInvois, so the invoice cannot be sent.
+        This company is not connected to MyInvois, so the {{ noun }} cannot be sent.
       </p>
       <NuxtLink
         v-if="!submission.is_connected || submission.problem === 'login_refused'"
@@ -268,7 +277,7 @@ async function check() {
         MyInvois connection
       </NuxtLink>
       <div
-        v-if="submission.is_connected"
+        v-if="submission.is_connected && canBeSent"
         class="actions"
       >
         <button
