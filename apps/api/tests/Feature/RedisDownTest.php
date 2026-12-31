@@ -5,14 +5,17 @@ use App\Enums\CompanyRole;
 use App\Jobs\FetchValidationResult;
 use App\Jobs\SubmitInvoice;
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
+use App\Models\SalesDocument;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -23,6 +26,10 @@ const CHECK_LATE = 'The app cannot get the result from LHDN right now. LHDN alre
 const CHECK_STOPPED = 'The app cannot get the result from LHDN right now. LHDN already has this invoice, so do not send or issue it again. The app no longer asks by itself, so check again in a few minutes.';
 
 const CHECK_VALID = 'The app cannot ask LHDN right now. Nothing has changed, and this invoice is still valid here. Check again in a few minutes.';
+
+const CANCEL_DOWN = 'The app cannot ask LHDN right now, so nothing has changed. Try to cancel this invoice again in a few minutes.';
+
+const TIN_DOWN = 'The app cannot ask LHDN about the TIN right now, so the result has not changed. Check it again in a few minutes.';
 
 beforeEach(function () {
     $this->travelTo('2026-12-27 02:00:00');
@@ -66,6 +73,16 @@ beforeEach(function () {
             '*/documentsubmissions/SUBMISSION1*' => Http::response(['documentSummary' => [['uuid' => 'DOCUMENT1', 'status' => $status]]]),
         ]);
     };
+    // A valid invoice, and how LHDN answers when the app asks to cancel it.
+    $this->valid = function (Closure $answer): void {
+        ($this->submitted)(60, 'Valid');
+        DB::table('sales_documents')->update(['status' => 'valid']);
+        Http::fake(['*/documents/state/DOCUMENT1/state' => $answer]);
+    };
+    $this->cancel = fn (string $reason = 'Wrong buyer'): TestResponse => $this->postJson("{$this->url}/cancel", ['reason' => $reason]);
+    $this->request = fn (): array => (array) DB::table('sales_documents')->where('id', $this->invoice->id)
+        ->first(['status', 'cancel_requested_at', 'cancel_reason']);
+    $this->timeline = fn (): array => $this->getJson($this->url)->assertOk()->json('data.timeline');
     // Runs the watchdog when the scheduler does, and says when it queued the job.
     $this->minutesUntil = function (string $job, string $since): ?float {
         ($this->repairRedis)();
@@ -197,4 +214,127 @@ test('a second check works once Redis is back', function () {
     $this->postJson("{$this->url}/check")->assertOk()->assertJsonPath('data.status', 'submitted');
 
     Queue::assertPushedTimes(FetchValidationResult::class, 1);
+});
+
+test('while Redis is down, cancelling answers 503, and no request is left that LHDN never got', function () {
+    ($this->valid)(fn () => throw new LogicException('Not asked for'));
+    Exceptions::fake();
+    ($this->breakRedis)();
+
+    $response = ($this->cancel)();
+
+    Http::assertNothingSent();
+    expect(($this->request)())->toBe(['status' => 'valid', 'cancel_requested_at' => null, 'cancel_reason' => null]);
+    expect($response->assertServiceUnavailable()->json())->toBe(['message' => CANCEL_DOWN]);
+    expect(array_column(($this->timeline)(), 'type'))->toBe(['issued', 'cancel_requested', 'cancel_not_sent']);
+    // The reason is for the log only.
+    Exceptions::assertReported(RedisException::class);
+});
+
+test('while Redis is down, a credit or debit note is not left as being cancelled either', function (string $folder, string $noun, Closure $issue) {
+    ($this->valid)(fn () => throw new LogicException('Not asked for'));
+    $note = $issue(currentCompany()->runFor($this->company, fn () => $this->invoice->refresh()));
+    DB::table('sales_documents')->where('id', $note->id)->update(['status' => 'valid']);
+    ($this->submission)(['sales_document_id' => $note->id, 'status' => 'accepted', 'document_uuid' => 'DOCUMENT2', 'answered_at' => now()]);
+    ($this->breakRedis)();
+
+    $this->postJson("/api/companies/{$this->company->id}/{$folder}/{$note->id}/cancel", ['reason' => 'Wrong amount'])
+        ->assertServiceUnavailable()
+        ->assertExactJson(['message' => str_replace('invoice', $noun, CANCEL_DOWN)]);
+
+    Http::assertNothingSent();
+    $this->assertDatabaseHas('sales_documents', ['id' => $note->id, 'status' => 'valid', 'cancel_requested_at' => null, 'cancel_reason' => null]);
+})->with([
+    'credit note' => ['credit-notes', 'credit note', fn (SalesDocument $invoice) => creditNoteOf($invoice)],
+    'debit note' => ['debit-notes', 'debit note', fn (SalesDocument $invoice) => debitNoteOf($invoice)],
+]);
+
+test('cancelling works once Redis is back', function () {
+    ($this->valid)(fn () => Http::response(['uuid' => 'DOCUMENT1', 'status' => 'Cancelled']));
+    ($this->breakRedis)();
+    ($this->cancel)()->assertServiceUnavailable();
+    ($this->repairRedis)();
+
+    ($this->cancel)()->assertOk()->assertJsonPath('data.status', 'cancelled');
+});
+
+test('nothing is pending when LHDN refuses the token and Redis is lost meanwhile', function () {
+    ($this->valid)(function () {
+        ($this->breakRedis)();
+
+        return Http::response(status: 401);
+    });
+
+    ($this->cancel)()->assertServiceUnavailable()->assertExactJson(['message' => CANCEL_DOWN]);
+
+    expect(($this->request)())->toBe(['status' => 'valid', 'cancel_requested_at' => null, 'cancel_reason' => null]);
+});
+
+test('an unclear cancellation stays visible when Redis is lost meanwhile, because LHDN may have done it', function () {
+    ($this->valid)(function () {
+        ($this->breakRedis)();
+
+        return Http::failedConnection();
+    });
+    Exceptions::fake();
+
+    $message = ($this->cancel)()->assertStatus(502)->json('message');
+
+    expect($message)->toContain('LHDN gave no clear answer')
+        // LHDN was asked, so the history must not say that it was not.
+        ->and(array_column(($this->timeline)(), 'type'))->toBe(['issued', 'cancel_requested'])
+        ->and(($this->request)())->toBe(['status' => 'valid', 'cancel_requested_at' => '2026-12-27 02:00:00', 'cancel_reason' => 'Wrong buyer']);
+    Exceptions::assertReported(RedisException::class);
+});
+
+test('while Redis is down, another try does not hide an unclear cancellation', function () {
+    ($this->valid)(fn () => throw new LogicException('Not asked for'));
+    DB::table('sales_documents')->update(['cancel_requested_at' => '2026-12-27 01:00:00', 'cancel_reason' => 'First']);
+    ($this->breakRedis)();
+
+    ($this->cancel)('Second')->assertServiceUnavailable();
+
+    expect(($this->request)())->toBe(['status' => 'valid', 'cancel_requested_at' => '2026-12-27 01:00:00', 'cancel_reason' => 'First']);
+});
+
+test('while Redis is down, checking a TIN answers 503 and keeps the last result', function (string $status, ?string $checkedAt) {
+    $customer = customerIn($this->company, CUSTOMER_DETAILS);
+    DB::table('customers')->where('id', $customer->id)->update(['tin_status' => $status, 'tin_checked_at' => $checkedAt]);
+    Exceptions::fake();
+    ($this->breakRedis)();
+
+    $this->postJson("/api/companies/{$this->company->id}/customers/{$customer->id}/check-tin")
+        ->assertServiceUnavailable()->assertExactJson(['message' => TIN_DOWN]);
+
+    Http::assertNothingSent();
+    Exceptions::assertReported(RedisException::class);
+    $this->assertDatabaseHas('customers', ['id' => $customer->id, 'tin_status' => $status, 'tin_checked_at' => $checkedAt]);
+})->with(['not checked' => ['not_checked', null], 'valid' => ['valid', '2026-12-01 00:00:00'], 'invalid' => ['invalid', '2026-12-01 00:00:00']]);
+
+test('a TIN check that loses Redis after LHDN gave no result answers 503 too', function (int $status) {
+    $customer = customerIn($this->company, CUSTOMER_DETAILS);
+    Http::fake([
+        '*/connect/token' => Http::response(['access_token' => 'the-token', 'expires_in' => 3600]),
+        '*/taxpayer/validate/*' => function () use ($status) {
+            ($this->breakRedis)();
+
+            return Http::response(status: $status);
+        },
+    ]);
+    $url = "/api/companies/{$this->company->id}/customers/{$customer->id}/check-tin";
+
+    $this->postJson($url)->assertServiceUnavailable()->assertExactJson(['message' => TIN_DOWN]);
+
+    expect(Customer::withoutGlobalScopes()->findOrFail($customer->id)->tin_checked_at)->toBeNull();
+})->with(['the token was refused' => 401, 'too many requests' => 429]);
+
+test('checking a TIN works once Redis is back', function () {
+    $customer = customerIn($this->company, CUSTOMER_DETAILS);
+    Http::fake(['*/connect/token' => Http::response(['access_token' => 'the-token', 'expires_in' => 3600]), '*/taxpayer/validate/*' => Http::response()]);
+    $url = "/api/companies/{$this->company->id}/customers/{$customer->id}/check-tin";
+    ($this->breakRedis)();
+    $this->postJson($url)->assertServiceUnavailable();
+    ($this->repairRedis)();
+
+    $this->postJson($url)->assertOk()->assertJsonPath('data.tin_status', 'valid');
 });

@@ -332,6 +332,11 @@ test('nothing is pending when the app could not log in', function (Closure $logi
     ($this->assertUnchanged)();
     ($this->assertNothingPending)();
     expect(($this->asked)(CANCEL_URL))->toBe(0);
+    $timeline = $this->getJson($this->url)->assertOk()->json('data.timeline');
+    expect(array_slice($timeline, -2))->toBe([
+        ['type' => 'cancel_requested', 'at' => '2026-12-27T02:00:00.000000Z', 'by' => $this->user->name],
+        ['type' => 'cancel_not_sent', 'at' => '2026-12-27T02:00:00.000000Z', 'by' => null],
+    ]);
 })->with([
     'refused' => [fn () => Http::response(['error' => 'invalid_client'], 400), 409],
     'unavailable' => [fn () => Http::response('', 503), 502],

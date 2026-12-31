@@ -19,11 +19,13 @@ class InvoiceTimeline
 
     private const CANCEL_REQUESTED = 'cancel_requested';
 
+    private const CANCEL_NOT_SENT = 'cancel_not_sent';
+
     private const CANCELLED = 'cancelled';
 
     private const INVOICE_EVENTS = [
         'issued', self::SENT, 'send_requested', 'submitted', 'valid', 'invalid', 'rejected', 'needs_reconciliation',
-        'corrected', self::CANCEL_REQUESTED, self::CANCELLED,
+        'corrected', self::CANCEL_REQUESTED, self::CANCEL_NOT_SENT, self::CANCELLED,
     ];
 
     private const PAYMENT_EVENTS = ['recorded', 'voided'];
@@ -85,7 +87,7 @@ class InvoiceTimeline
             $cancelled->setRelation('user', $request->user);
         }
 
-        return $events->where('action', '!=', self::CANCEL_REQUESTED);
+        return $events->whereNotIn('action', [self::CANCEL_REQUESTED, self::CANCEL_NOT_SENT]);
     }
 
     /**

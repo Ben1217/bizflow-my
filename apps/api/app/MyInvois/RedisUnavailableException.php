@@ -35,6 +35,16 @@ class RedisUnavailableException extends RuntimeException
         return new self("The app cannot ask LHDN right now. Nothing has changed, and this {$type->noun()} is still valid here. Check again in a few minutes.");
     }
 
+    public static function notCancelled(DocumentType $type): self
+    {
+        return new self("The app cannot ask LHDN right now, so nothing has changed. Try to cancel this {$type->noun()} again in a few minutes.");
+    }
+
+    public static function tinNotChecked(): self
+    {
+        return new self('The app cannot ask LHDN about the TIN right now, so the result has not changed. Check it again in a few minutes.');
+    }
+
     private static function noResult(DocumentType $type): string
     {
         return "The app cannot get the result from LHDN right now. LHDN already has this {$type->noun()}, so do not send or issue it again. ";

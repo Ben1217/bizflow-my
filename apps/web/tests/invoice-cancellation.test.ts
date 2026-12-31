@@ -169,6 +169,20 @@ test('an unclear answer keeps the dialog and the reason, and the page then says 
   expect(names(page)).not.toContain('Record payment')
 })
 
+test('says when LHDN could not be asked, and does not show the invoice as being cancelled', async () => {
+  handlers.cancel.mockImplementation(failWith(503, { message: 'The app cannot ask LHDN right now.' }))
+  const page = await openDialog()
+
+  await submit(page)
+
+  await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toBe('The app cannot ask LHDN right now.'))
+  await vi.waitFor(() => expect(handlers.show).toHaveBeenCalledTimes(2))
+  await flushPromises()
+  expect(field(page, 'Reason').element.value).toBe('Wrong buyer')
+  expect(textOf(page)).not.toContain('It may be cancelled there.')
+  expect(names(page)).toContain('Record payment')
+})
+
 test('says why it was refused, also when the page cannot be loaded again', async () => {
   handlers.cancel.mockImplementation(failWith(409, { message: 'This invoice has payments.' }))
   const page = await openDialog()

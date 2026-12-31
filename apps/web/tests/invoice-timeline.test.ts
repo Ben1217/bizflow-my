@@ -64,6 +64,7 @@ test.each<[Partial<InvoiceEvent> & Pick<InvoiceEvent, 'type'>, string]>([
   [{ type: 'corrected' }, 'Corrected'],
   [{ type: 'needs_reconciliation' }, 'Reconciliation Required'],
   [{ type: 'cancel_requested', by: 'Farid' }, 'Asked to cancel by Farid'],
+  [{ type: 'cancel_not_sent' }, 'Not sent: the app could not ask LHDN'],
   [{ type: 'cancelled', by: 'Farid' }, 'Cancelled by Farid'],
   [{ type: 'payment_recorded', by: 'Farid', amount: '1000.00' }, 'Payment of RM 1,000.00 recorded by Farid'],
   [{ type: 'payment_voided', by: 'Farid', amount: '1000.00' }, 'Payment of RM 1,000.00 voided by Farid'],

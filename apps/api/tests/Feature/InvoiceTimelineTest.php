@@ -125,6 +125,18 @@ test('asking to cancel shows until the invoice is cancelled', function () {
     expect(($this->types)())->toBe(['issued', 'valid', 'cancelled'])->and(($this->timeline)()[2]['by'])->toBe('Aminah');
 });
 
+test('a request that was not sent shows until the invoice is cancelled', function () {
+    ($this->log)('cancel_requested', $this->user);
+    ($this->log)('cancel_not_sent');
+    ($this->log)('cancel_requested', $this->user);
+    expect(($this->types)())->toBe(['issued', 'cancel_requested', 'cancel_not_sent', 'cancel_requested']);
+
+    ($this->log)('cancelled', $this->user);
+    ($this->setStatus)('cancelled');
+
+    expect(($this->types)())->toBe(['issued', 'cancelled']);
+});
+
 test('an older cancellation that the app finished shows who asked for it last', function () {
     ($this->log)('cancel_requested', User::factory()->create());
     ($this->log)('cancel_requested', $this->user);

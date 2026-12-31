@@ -17,7 +17,9 @@ use App\MyInvois\CannotCancelException;
 use App\MyInvois\DocumentService;
 use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
+use App\MyInvois\RedisUnavailableException;
 use Illuminate\Support\Facades\DB;
+use RedisException;
 
 /**
  * Cancels an invoice, credit note or debit note for the user, at LHDN too when it is valid there. The request is saved before LHDN is asked, so that
@@ -43,6 +45,7 @@ class CancelDocument
     /**
      * @throws CannotCancelException
      * @throws NoteRefusedException
+     * @throws RedisUnavailableException
      */
     public function handle(SalesDocument $document, string $reason, User $user): SalesDocument
     {
@@ -102,9 +105,9 @@ class CancelDocument
     {
         try {
             $answer = $this->ask($invoice, $reason);
-        } catch (CannotCancelException $exception) {
-            // LHDN never got this request, but an earlier one may still be unclear.
-            $this->replaceRequest($invoice, $earlier);
+        } catch (CannotCancelException|RedisUnavailableException $exception) {
+            // LHDN never took this request, but an earlier one may still be unclear.
+            $this->replaceRequest($invoice, $earlier, wasSent: false);
 
             throw $exception;
         }
@@ -119,13 +122,21 @@ class CancelDocument
 
     /**
      * @throws CannotCancelException when LHDN was not asked
+     * @throws RedisUnavailableException when LHDN was not asked, or refused the token
      */
     private function ask(SalesDocument $invoice, string $reason): Cancellation
     {
-        $answer = $this->askOnce($invoice, $reason);
+        try {
+            $answer = $this->askOnce($invoice, $reason);
 
-        // LHDN can end a token early, and a new one is then enough.
-        return $answer->kind === CancellationKind::TokenRefused ? $this->askOnce($invoice, $reason) : $answer;
+            // LHDN can end a token early, and a new one is then enough.
+            return $answer->kind === CancellationKind::TokenRefused ? $this->askOnce($invoice, $reason) : $answer;
+        } catch (RedisException $exception) {
+            // Redis only has the login token, so it is needed before LHDN is asked and after LHDN refused the token.
+            report($exception);
+
+            throw RedisUnavailableException::notCancelled($invoice->type);
+        }
     }
 
     private function askOnce(SalesDocument $invoice, string $reason): Cancellation
@@ -158,6 +169,10 @@ class CancelDocument
             return $this->settleCancellation->handle($invoice, $user);
         } catch (CannotCancelException) {
             // Why LHDN could not be asked matters less than that the invoice may be cancelled there.
+            return null;
+        } catch (RedisException $exception) {
+            report($exception);
+
             return null;
         }
     }
@@ -195,14 +210,18 @@ class CancelDocument
 
     /**
      * @param  array<string, mixed>  $request
+     * @param  bool  $wasSent  whether LHDN was asked, or else the history says that it was not
      */
-    private function replaceRequest(SalesDocument $invoice, array $request): void
+    private function replaceRequest(SalesDocument $invoice, array $request, bool $wasSent = true): void
     {
-        DB::transaction(function () use ($invoice, $request): void {
+        DB::transaction(function () use ($invoice, $request, $wasSent): void {
             $current = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoice->id);
             // A check may have found out meanwhile that it is cancelled.
             if ($current->status === DocumentStatus::Valid) {
                 $current->forceFill($request)->save();
+                if (! $wasSent) {
+                    AuditLog::ofDocument('cancel_not_sent', $current, user: null);
+                }
             }
         });
     }
