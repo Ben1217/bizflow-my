@@ -5,8 +5,9 @@ The official plan, from 28 December 2026. It replaces earlier plans where they d
 Most of M3 works, and an invoice from the app became valid in LHDN's sandbox. A few planned parts are missing. They come first, and
 then credit and debit notes.
 
-**Change to the plan: no real sandbox for now.** Until LHDN has answered about test identities, nothing is sent to LHDN. The fake
-server is used instead, and the open sandbox tests are marked "waiting for LHDN".
+**Change to the plan: no real sandbox for now.** LHDN replied on 29 December 2026 and allows the sandbox tests, but they are on hold:
+nothing is sent to the sandbox until the owner allows it again. The fake server is used instead, and the open sandbox tests are marked
+"on hold" in [tests.md](tests.md).
 
 | Evening | What is built | What it shows at the end |
 |---|---|---|
@@ -101,7 +102,7 @@ Goal: the user sees what happened without pressing a button.
 - [x] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
 - [x] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
 - [x] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
-- [ ] Small fix of its own: while Redis is down, cancelling a valid invoice and checking a TIN probably still answer with an
+- [x] Small fix of its own: while Redis is down, cancelling a valid invoice and checking a TIN probably still answer with an
   error 500. Reproduce it first, and then show a clear message, as sending does.
 - [x] When LHDN answers 429 to a status check, the wait must not count as a try. Now a few of them make the next check wait up to
   an hour. Part B of Evening 23 fixed the same for sending.
@@ -183,6 +184,12 @@ Goal: finish M4 with recorded facts.
 - The backend tests simulate LHDN's answers instead of calling the fake server.
 - T-15 repeats the request after a minute, and not at once.
 - T-30 is checked by two tests.
+
+## Known flaky test
+
+- `suggests unit codes, and leaves room to type a name instead of a code`, in `apps/web/tests/product-pages.test.ts`. On 31 December
+  2026 it failed once while the backend tests, the web tests and a build all ran at the same time on one computer. It passed when the
+  web tests ran again without that load. Not fixed yet. If it fails, run the web tests again on their own.
 
 ## What not to build yet
 

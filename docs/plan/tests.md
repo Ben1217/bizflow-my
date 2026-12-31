@@ -63,26 +63,27 @@ T-11, T-14, T-16 and T-32 are worded to match the statuses in the code (`rejecte
 
 ## SB: sandbox tests
 
-Status on 30 December 2026. LHDN replied on 29 December 2026 and allows these tests. The open ones have not run yet.
+Status on 31 December 2026. The open tests are on hold: no sandbox submissions until the owner allows them again. LHDN replied on
+29 December 2026 and allows these tests, but that does not end the hold.
 
 | ID | Scenario | Expected result | Status |
 |---|---|---|---|
 | SB-1 | Test connection with correct credentials | Success; token cached for about an hour | Done |
 | SB-2 | Test connection with a wrong secret | LHDN's error shown, the secret never echoed | Done |
-| SB-3 | Invoice with 3 lines and mixed tax types | Valid; long ID stored; QR link opens | Allowed by LHDN, not run yet |
-| SB-4 | Customer with an invalid TIN | Invalid, with an error naming the buyer TIN | Allowed by LHDN, not run yet |
+| SB-3 | Invoice with 3 lines and mixed tax types | Valid; long ID stored; QR link opens | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-4 | Customer with an invalid TIN | Invalid, with an error naming the buyer TIN | Open, on hold: no sandbox submissions until the owner allows them again |
 | SB-5 | A mandatory field removed | Rejected or invalid, with the error list shown | Done with an empty city (`CF340`) |
 | SB-6 | Totals deliberately off by one sen | Record whether LHDN tolerates it | Done: accepted |
 | SB-7 | Line discount mapped in each candidate way | Record which mapping validates | Done: all valid |
 | SB-8 | Resubmit an invalid document under the same number | Record whether it is accepted | Done: valid |
-| SB-9 | Cancel inside the window, with the real button | Cancelled; stock reversed | Allowed by LHDN, not run yet (a script did it once) |
+| SB-9 | Cancel inside the window, with the real button | Cancelled; stock reversed | Open, on hold: no sandbox submissions until the owner allows them again (a script did it once) |
 | SB-10 | Cancel an invoice that has an active credit note | `ActiveReferencingDocuments` handled | Open, on hold: no sandbox submissions until the owner allows them again |
 | SB-11 | Credit note referencing a valid invoice | Valid | Open, on hold: no sandbox submissions until the owner allows them again |
-| SB-12 | Two workers submit the same document at once | One submission | Allowed by LHDN, not run yet |
-| SB-13 | Kill the worker right after the request is sent | Reconcile finds the document; no duplicate | Allowed by LHDN, not run yet |
-| SB-14 | Clear the token cache mid-run | One new login, call succeeds | Allowed by LHDN, not run yet |
-| SB-15 | Burst of 30 submissions | 429 answers handled; none lost | Allowed by LHDN, not run yet |
-| SB-16 | Submit just after midnight Malaysian time | Payload uses the UTC date; PDF shows both times | Allowed by LHDN, not run yet |
+| SB-12 | Two workers submit the same document at once | One submission | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-13 | Kill the worker right after the request is sent | Reconcile finds the document; no duplicate | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-14 | Clear the token cache mid-run | One new login, call succeeds | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-15 | Burst of 30 submissions | 429 answers handled; none lost | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-16 | Submit just after midnight Malaysian time | Payload uses the UTC date; PDF shows both times | Open, on hold: no sandbox submissions until the owner allows them again |
 
 ## X: extra sandbox tests
 
@@ -91,8 +92,8 @@ These were written when the SB list was missing, and were called SB-1 to SB-5 un
 
 | ID | Test | Status |
 |---|---|---|
-| X-1 | TIN check of a customer | Allowed by LHDN, not run yet |
-| X-2 | Invoice to a named buyer with several taxes | Allowed by LHDN, not run yet |
+| X-1 | TIN check of a customer | Open, on hold: no sandbox submissions until the owner allows them again |
+| X-2 | Invoice to a named buyer with several taxes | Open, on hold: no sandbox submissions until the owner allows them again |
 | X-3 | General public, with mixed classifications | Done |
 | X-4 | The status while LHDN is validating | Done |
 | X-5 | Cancelling a valid invoice with a script | Done |
