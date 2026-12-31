@@ -111,6 +111,7 @@ test('T-24: the 404 comes before the permission check', function () {
 function routeRecords(Company $company): array
 {
     $invoice = draftIn($company);
+    $valid = validIn($company);
 
     return [
         'taxRate' => taxRateIn($company)->id,
@@ -118,7 +119,8 @@ function routeRecords(Company $company): array
         'product' => productIn($company)->id,
         'invoice' => $invoice->id,
         'payment' => paymentOf($invoice)->id,
-        'creditNote' => creditNoteOf(validIn($company))->id,
+        'creditNote' => creditNoteOf($valid)->id,
+        'debitNote' => debitNoteOf($valid)->id,
     ];
 }
 

@@ -149,16 +149,18 @@ cannot go over the limit.
 
 Goal: LHDN accepts both kinds of note.
 
-- [ ] Add debit notes with a reason. They raise the amount, have no upper limit and never change stock.
-- [ ] Read LHDN's credit note page and sample files first, and confirm the document type codes.
-- [ ] Refer to the original with its LHDN document ID and our invoice number.
-- [ ] Reuse the existing send, check, retry and reconciliation code. Do not write a second version.
-- [ ] T-22: compare the documents with reviewed JSON files: invoice, credit note, debit note, exempt line and line discount.
-- [ ] Create a PDF for each note, with the original invoice number on it.
-- [ ] Refuse to cancel an invoice that still has an active note, and list those notes.
+- [x] Add debit notes with a reason. They raise the amount, have no upper limit and never change stock.
+- [x] Read LHDN's credit note page and sample files first, and confirm the document type codes.
+- [x] Refer to the original with its LHDN document ID and our invoice number.
+- [x] Reuse the existing send, check, retry and reconciliation code. Do not write a second version.
+- [x] T-22: compare the documents with reviewed JSON files: invoice, credit note, debit note, exempt line and line discount.
+- [x] Create a PDF for each note, with the original invoice number on it.
+- [x] Refuse to cancel an invoice that still has an active note, and list those notes.
+- [x] A note that LHDN refuses still counts until the user cancels it. The page of the note and the page of the invoice both say
+  clearly that LHDN refused it, and what to do next: cancel it, and then issue a new one. Test exactly that.
 
 **Done when:** a credit note becomes valid in the sandbox (SB-11), and cancelling its invoice is refused (SB-10). Both sandbox tests
-are waiting for LHDN.
+stay open: no sandbox submissions until the owner allows them again. Until then the fake server stands in for LHDN.
 
 ## Evening 28: buyer rejections and sandbox tests
 

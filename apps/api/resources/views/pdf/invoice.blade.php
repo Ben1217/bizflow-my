@@ -1,12 +1,13 @@
 @use('App\Invoicing\PrintedNumber')
 @use('App\Models\SalesDocument')
-{{-- Printed by App\Invoicing\InvoicePdf, with the CSS that Dompdf knows: no grid or flex, and tables for columns.
+{{-- Prints an invoice, or a credit or debit note, which is then both $invoice and $note.
+     Printed by App\Invoicing\InvoicePdf, with the CSS that Dompdf knows: no grid or flex, and tables for columns.
      Text of the user is never bold, because the font for Chinese has no bold. --}}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Invoice {{ $invoice->number }}</title>
+    <title>{{ $name }} {{ $invoice->number }}</title>
     <style>
         /* Widths are a share of the table, on the cells of its first row. Dompdf ignores them in <col>. */
         @page { margin: 15mm 15mm 20mm; }
@@ -47,19 +48,23 @@
         .taxes thead th { border-bottom: 0.1mm solid #999; }
         .totals .payable th, .totals .payable td { padding-top: 1.5mm; border-top: 0.3mm solid #111; font-size: 10pt; font-weight: bold; color: #111; }
         .notes { margin-top: 6mm; }
-        .notes div { white-space: pre-line; overflow-wrap: anywhere; }
+        .reason { margin-bottom: 6mm; }
+        .notes div, .reason div { white-space: pre-line; overflow-wrap: anywhere; }
     </style>
 </head>
 <body>
 <table class="top {{ $qrCode ? 'with-qr' : '' }}">
     <tr>
         <td class="main">
-            <h1>Invoice</h1>
+            <h1>{{ $name }}</h1>
             @if ($invoice->cancelled_at)
                 <div class="cancelled">CANCELLED</div>
             @endif
             <table class="facts">
-                <tr><th>Invoice number</th><td>{{ $invoice->number }}</td></tr>
+                <tr><th>{{ $name }} number</th><td>{{ $invoice->number }}</td></tr>
+                @if ($note)
+                    <tr><th>For invoice</th><td>{{ $note->invoice->number }}</td></tr>
+                @endif
                 <tr><th>Issue date</th><td>{{ $invoice->issue_date?->format('j M Y') }}</td></tr>
                 @if ($invoice->due_date)
                     <tr><th>Due date</th><td>{{ $invoice->due_date->format('j M Y') }}</td></tr>
@@ -82,8 +87,8 @@
                 @endif
             </table>
         </td>
-        {{-- Empty until LHDN finds the invoice valid. --}}
-        <td class="qr">@if ($qrCode)<img src="{{ $qrCode }}" alt="QR code of this invoice at LHDN">@endif</td>
+        {{-- Empty until LHDN finds it valid. --}}
+        <td class="qr">@if ($qrCode)<img src="{{ $qrCode }}" alt="QR code of this document at LHDN">@endif</td>
     </tr>
 </table>
 
@@ -107,6 +112,13 @@
     </tr>
 </table>
 
+@if ($note)
+    <div class="reason">
+        <h2>Reason</h2>
+        <div>{{ $note->note_reason }}</div>
+    </div>
+    @include('pdf.note-lines')
+@else
 <table class="lines">
     <thead>
         <tr>
@@ -141,6 +153,7 @@
         @endforeach
     </tbody>
 </table>
+@endif
 
 <table class="sums">
     <tr>
@@ -167,10 +180,10 @@
                 <tr><th>Total excluding tax</th><td class="number">RM {{ PrintedNumber::money($invoice->total_excluding_tax) }}</td></tr>
                 <tr><th>Tax</th><td class="number">RM {{ PrintedNumber::money($invoice->total_tax) }}</td></tr>
                 <tr><th>Total including tax</th><td class="number">RM {{ PrintedNumber::money($invoice->total_including_tax) }}</td></tr>
-                @if ($invoice->round_to_five_sen)
+                @if ($note ? (float) $invoice->rounding !== 0.0 : $invoice->round_to_five_sen)
                     <tr><th>Rounding</th><td class="number">RM {{ PrintedNumber::money($invoice->rounding) }}</td></tr>
                 @endif
-                <tr class="payable"><th>Total payable</th><td class="number">RM {{ PrintedNumber::money($invoice->total_payable) }}</td></tr>
+                <tr class="payable"><th>{{ $totalLabel }}</th><td class="number">RM {{ PrintedNumber::money($invoice->total_payable) }}</td></tr>
             </table>
         </td>
     </tr>

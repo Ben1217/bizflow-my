@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * An email about an invoice. NotifyIssuer adds it, and SendInvoiceNotification sends it.
+ * An email about an invoice, credit note or debit note. NotifyIssuer adds it, and SendInvoiceNotification sends it.
  *
  * @property InvoiceAlert $result
  * @property Carbon|null $queued_at
@@ -28,11 +28,13 @@ class InvoiceNotification extends Model
     public const HOURS_TO_SEND = 24;
 
     /**
+     * An invoice or a note.
+     *
      * @return BelongsTo<SalesDocument, $this>
      */
-    public function invoice(): BelongsTo
+    public function document(): BelongsTo
     {
-        return $this->belongsTo(SalesDocument::class, 'sales_document_id');
+        return $this->belongsTo(SalesDocument::class, 'sales_document_id')->withoutGlobalScope(SalesDocument::ONLY_THIS_TYPE);
     }
 
     /**

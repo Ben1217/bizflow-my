@@ -2,7 +2,9 @@
 
 namespace App\Invoicing;
 
+use App\Enums\DocumentType;
 use App\Enums\IdType;
+use App\Models\Note;
 use App\Models\SalesDocument;
 use App\MyInvois\ValidationLink;
 use Dompdf\Canvas;
@@ -15,7 +17,8 @@ use LogicException;
 use RuntimeException;
 
 /**
- * Prints an issued invoice. It only reads the invoice, its lines and its snapshots, and never the company, customer or
+ * Prints an issued invoice, credit note or debit note. All of them are called invoice here. A note also shows the number
+ * of its invoice and the reason. It only reads the invoice, its lines and its snapshots, and never the company, customer or
  * products as they are now. So the same invoice always gives the same pages, except that it gets the time it was sent once
  * LHDN accepts it and the QR code once LHDN finds it valid, and loses both and says so when it is cancelled.
  */
@@ -49,13 +52,23 @@ class InvoicePdf
     public function render(SalesDocument $invoice): string
     {
         // Read again, because the result of LHDN may be newer than this object.
+        $note = $invoice instanceof Note ? $invoice : null;
         $invoice->refresh()->load(['lines', 'submissions']);
+        $note?->load(['invoice', 'lines.originalLine']);
+        $name = ucfirst($invoice->type->noun());
         $link = ValidationLink::of($invoice);
         $this->allowEnoughMemory();
         $pdf = $this->pdfWithFonts();
         $pdf->setPaper('A4');
         $pdf->loadHtml(view('pdf.invoice', [
             'invoice' => $invoice,
+            'note' => $note,
+            'name' => $name,
+            'totalLabel' => match ($invoice->type) {
+                DocumentType::Invoice => 'Total payable',
+                DocumentType::CreditNote => 'Total credited',
+                DocumentType::DebitNote => 'Total debited',
+            },
             'seller' => $this->party($invoice->company_snapshot),
             'buyer' => $this->party($invoice->customer_snapshot),
             'acceptedSubmission' => $invoice->acceptedSubmission(),
@@ -63,7 +76,7 @@ class InvoicePdf
             'qrCode' => $link === null ? null : QrCode::image($link),
         ])->render(), 'UTF-8');
         $pdf->render();
-        $this->addFooter($pdf->getCanvas(), $pdf->getFontMetrics(), (string) $invoice->number);
+        $this->addFooter($pdf->getCanvas(), $pdf->getFontMetrics(), "{$name} {$invoice->number}");
 
         return $pdf->output();
     }
@@ -169,16 +182,16 @@ class InvoicePdf
     /**
      * Added at the end, because the number of pages is not known before.
      */
-    private function addFooter(Canvas $canvas, FontMetrics $fonts, string $number): void
+    private function addFooter(Canvas $canvas, FontMetrics $fonts, string $title): void
     {
         $font = $fonts->getFont(self::MAIN_FONT) ?? throw new RuntimeException('The font '.self::MAIN_FONT.' could not be loaded.');
         $top = $canvas->get_height() - self::FOOTER_BOTTOM;
 
-        $canvas->page_script(function (int $page, int $count, Canvas $canvas) use ($fonts, $font, $top, $number): void {
+        $canvas->page_script(function (int $page, int $count, Canvas $canvas) use ($fonts, $font, $top, $title): void {
             $pages = "Page {$page} of {$count}";
             $left = $canvas->get_width() - self::FOOTER_SIDE - $fonts->getTextWidth($pages, $font, self::FOOTER_FONT_SIZE);
 
-            $canvas->text(self::FOOTER_SIDE, $top, "Invoice {$number}", $font, self::FOOTER_FONT_SIZE, self::GREY);
+            $canvas->text(self::FOOTER_SIDE, $top, $title, $font, self::FOOTER_FONT_SIZE, self::GREY);
             $canvas->text($left, $top, $pages, $font, self::FOOTER_FONT_SIZE, self::GREY);
         });
     }

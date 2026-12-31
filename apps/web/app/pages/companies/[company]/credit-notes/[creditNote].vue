@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { CreditNote } from '~/composables/useCreditNote'
+import type { CreditNote } from '~/composables/useNote'
 
 const HTTP_NOT_FOUND = 404
 
 const id = String(useRoute().params.creditNote)
 const { data, error, refresh } = useFetch<{ data: CreditNote }>(`${useCompanyPaths().api}/credit-notes/${encodeURIComponent(id)}`)
 
-// After it was cancelled here.
+// After it was sent, checked or cancelled here, and while the page refreshes itself.
 const updated = shallowRef<CreditNote>()
 const note = computed(() => updated.value ?? data.value?.data)
+const { isWaiting, startFast } = useInvoiceRefresh(note, changed => updated.value = changed, 'credit note')
 const title = computed(() => note.value ? `Credit note ${note.value.number}` : 'Credit note')
 
 const justIssued = useJustIssuedNote()
@@ -26,6 +27,9 @@ useSeoMeta({ title: () => `${title.value} - InvoiceDesk` })
       role="status"
     >
       The credit note was issued.
+      <template v-if="isWaiting">
+        The app sends it to LHDN, and this page shows the result by itself.
+      </template>
     </p>
     <p v-if="error?.status === HTTP_NOT_FOUND">
       Credit note not found.
@@ -51,6 +55,7 @@ useSeoMeta({ title: () => `${title.value} - InvoiceDesk` })
       v-else
       :note="note"
       @updated="changed => updated = changed"
+      @sent="startFast"
     />
   </section>
 </template>

@@ -391,3 +391,89 @@ test('two buyer TINs pass the TIN check, but their documents are found invalid o
   assert.equal(body.validationResults.validationSteps.find(({ status }) => status === 'Invalid').error.innerError[0].errorCode, 'CV317')
   assert.equal((await read(headers, `/documents/${corrected.uuid}/details`)).body.status, 'Valid')
 })
+
+/*
+ * Credit and debit notes
+ */
+
+const TYPES = { invoice: '01', creditNote: '02', debitNote: '03' }
+
+function documentOf(number, type, originalUuid) {
+  const document = JSON.stringify({ Invoice: [{
+    ID: [{ _: number }], IssueDate: [{ _: '2026-12-27' }], IssueTime: [{ _: '02:00:00Z' }], InvoiceTypeCode: [{ _: type, listVersionID: '1.0' }],
+    ...(originalUuid && { BillingReference: [{ InvoiceDocumentReference: [{ ID: [{ _: 'INV' }], UUID: [{ _: originalUuid }] }] }] }),
+    InvoiceLine: [],
+  }] })
+  return JSON.stringify({ documents: [{
+    format: 'JSON', document: Buffer.from(document).toString('base64'), codeNumber: number,
+    documentHash: createHash('sha256').update(document).digest('hex'),
+  }] })
+}
+
+/** Sends a document and waits for its result. */
+async function finished(headers, number, type, originalUuid) {
+  const { submissionUid, acceptedDocuments: [{ uuid }] } = await (await submit(headers, documentOf(number, type, originalUuid))).json()
+  await validated()
+  const { documentSummary: [summary] } = await (await fetch(`${baseUrl}/api/v1.0/documentsubmissions/${submissionUid}`, { headers })).json()
+  return { uuid, status: summary.status, longId: summary.longId }
+}
+
+test('a note is valid only when it refers to a valid invoice of the same taxpayer', async () => {
+  const headers = await login('note-shop')
+  const invoice = await finished(headers, 'INV-1', TYPES.invoice)
+  const elsewhere = await finished(await login('other-note-shop'), 'INV-1', TYPES.invoice)
+
+  const credit = await finished(headers, 'CN-1', TYPES.creditNote, invoice.uuid)
+  assert.equal(credit.status, 'Valid')
+  assert.equal((await finished(headers, 'DN-1', TYPES.debitNote, invoice.uuid)).status, 'Valid')
+  for (const [number, original] of [['CN-2', undefined], ['CN-3', 'UNKNOWN'], ['CN-4', elsewhere.uuid], ['CN-5', credit.uuid]]) {
+    const { uuid, status } = await finished(headers, number, TYPES.creditNote, original)
+
+    assert.equal(status, 'Invalid', number)
+    const { validationResults } = await (await fetch(`${baseUrl}/api/v1.0/documents/${uuid}/details`, { headers })).json()
+    assert.match(JSON.stringify(validationResults), /refer to a valid invoice/)
+  }
+})
+
+test('a search for one kind of document leaves out the others', async () => {
+  const headers = await login('search-shop')
+  const invoice = await finished(headers, 'INV-1', TYPES.invoice)
+  await finished(headers, 'CN-1', TYPES.creditNote, invoice.uuid)
+  const numbersOf = async (type) => {
+    const query = `issueDateFrom=2026-12-27T01:59:59Z&issueDateTo=2026-12-27T02:00:01Z${type ? `&documentType=${type}` : ''}`
+    const { result } = await (await fetch(`${baseUrl}/api/v1.0/documents/search?${query}`, { headers })).json()
+    return result.map(({ internalId }) => internalId)
+  }
+
+  assert.deepEqual(await numbersOf(TYPES.invoice), ['INV-1'])
+  assert.deepEqual(await numbersOf(TYPES.creditNote), ['CN-1'])
+  assert.deepEqual(await numbersOf(TYPES.debitNote), [])
+  assert.deepEqual(await numbersOf(), ['INV-1', 'CN-1'])
+})
+
+test('an invoice cannot be cancelled before the notes that refer to it', async () => {
+  const headers = await login('cancel-note-shop')
+  const cancelIt = uuid => fetch(`${baseUrl}/api/v1.0/documents/state/${uuid}/state`, {
+    method: 'PUT', headers, body: JSON.stringify({ status: 'cancelled', reason: 'Wrong buyer' }),
+  })
+  const invoice = await finished(headers, 'INV-1', TYPES.invoice)
+  const note = await finished(headers, 'CN-1', TYPES.creditNote, invoice.uuid)
+  // An invalid note is not in the way.
+  await finished(headers, 'CN-2', TYPES.creditNote, note.uuid)
+
+  const refused = await cancelIt(invoice.uuid)
+  assert.equal(refused.status, 400)
+  assert.equal((await refused.json()).error.details[0].code, 'ActiveReferencingDocuments')
+
+  assert.equal((await cancelIt(note.uuid)).status, 200)
+  assert.equal((await cancelIt(invoice.uuid)).status, 200)
+})
+
+test('the public page says which kind of document it is', async () => {
+  const headers = await login('page-shop')
+  const invoice = await finished(headers, 'INV-1', TYPES.invoice)
+  const note = await finished(headers, 'DN-1', TYPES.debitNote, invoice.uuid)
+
+  assert.match(await (await fetch(`${baseUrl}/${invoice.uuid}/share/${invoice.longId}`)).text(), /Invoice INV-1: Valid/)
+  assert.match(await (await fetch(`${baseUrl}/${note.uuid}/share/${note.longId}`)).text(), /Debit note DN-1: Valid/)
+})

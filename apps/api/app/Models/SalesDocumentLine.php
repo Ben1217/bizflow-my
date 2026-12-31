@@ -12,7 +12,7 @@ use LogicException;
 
 /**
  * @property int $position
- * @property string|null $original_line_id only on a credit note, the line of the invoice that it credits
+ * @property string|null $original_line_id only on a credit or debit note, the line of the invoice that it is for
  * @property bool|null $goods_returned only when a credit note credits a quantity
  * @property TaxType|null $tax_type_code
  * @property numeric-string $quantity

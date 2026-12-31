@@ -1,45 +1,42 @@
 <script setup lang="ts">
-import type { CreditNote } from '~/composables/useCreditNote'
-import type { ReviewedCreditNote } from '~/composables/useCreditNoteForm'
 import type { Invoice } from '~/composables/useInvoiceForm'
+import type { NoteNoun, ReviewedNote } from '~/composables/useNote'
 
 // Show it with v-if, so that it opens at once.
-const { url, invoice, creditNote, issueKey } = defineProps<{
+const { noun, url, invoice, reviewed, issueKey } = defineProps<{
+  noun: NoteNoun
   url: string
   invoice: Invoice
-  creditNote: ReviewedCreditNote
+  reviewed: ReviewedNote
+  finalLabel: string
+  // What to say about a line below its description.
+  remarks?: Record<number, string>
+  // What else the user should know.
+  hint?: string
   // The same for every attempt, so that the server issues the note only once.
   issueKey: string
 }>()
-const emit = defineEmits<{ issued: [note: CreditNote], refused: [errors: FieldErrors], close: [] }>()
+const emit = defineEmits<{ issued: [id: string], refused: [errors: FieldErrors], close: [] }>()
 
-const { fieldErrors, requestError, isPending, request } = useRecordRequests('credit note')
+const { fieldErrors, requestError, isPending, request } = useRecordRequests(noun)
 const dialog = useTemplateRef('dialog')
 
-const rows = computed(() => creditNote.input.map(({ line, quantity, goods_returned: returned }) => {
-  const details = invoice.lines[line - 1]
-  const goods = details?.product_id ? `, goods ${returned ? 'came back' : 'did not come back'}` : ''
-  return {
-    line,
-    description: details?.description,
-    credited: quantity === undefined ? 'Amount only' : `${formatQuantity(quantity)} ${details?.unit_code}${goods}`,
-    total: creditNote.preview.lines.find(item => item.line === line)?.total ?? '',
-  }
-}))
-const returnsGoods = computed(() => creditNote.input.some(({ goods_returned: returned }) => returned))
+const rows = computed(() => reviewed.preview.lines.map(({ line, total }) => (
+  { line, total, description: invoice.lines[line - 1]?.description }
+)))
 
 async function issue() {
   // A double click arrives before the button shows that it is busy.
   if (isPending.value) {
     return
   }
-  const response = await request<{ data: CreditNote }>(
-    url, 'POST', { reason: creditNote.reason, lines: creditNote.input }, { action: 'issued', headers: { 'Idempotency-Key': issueKey } },
+  const response = await request<{ data: { id: string } }>(
+    url, 'POST', { reason: reviewed.reason, lines: reviewed.input }, { action: 'issued', headers: { 'Idempotency-Key': issueKey } },
   )
 
   if (response?.body) {
     dialog.value?.close()
-    emit('issued', response.body.data)
+    emit('issued', response.body.data.id)
   }
   else if (Object.keys(fieldErrors.value).length > 0) {
     // The form has the fields that are wrong.
@@ -75,11 +72,11 @@ onMounted(() => dialog.value?.showModal())
     @close="onClose"
   >
     <h2 id="issue-note-title">
-      Issue this credit note?
+      Issue this {{ noun }}?
     </h2>
     <p id="issue-note-message">
-      It is for invoice {{ invoice.number }} and gets its own number. It cannot be changed afterwards, only cancelled. It is
-      not sent to LHDN yet.
+      It is for invoice {{ invoice.number }} and gets its own number. It cannot be changed afterwards, only cancelled. The
+      app sends it to LHDN, and a valid one can be cancelled for 72 hours.
     </p>
     <ul>
       <li
@@ -88,21 +85,21 @@ onMounted(() => dialog.value?.showModal())
       >
         <span>
           {{ row.line }}. {{ row.description }}
-          <small>{{ row.credited }}</small>
+          <small v-if="remarks?.[row.line]">{{ remarks[row.line] }}</small>
         </span>
         <span class="total">RM {{ formatMoney(row.total) }}</span>
       </li>
     </ul>
     <InvoiceTotals
-      :totals="creditNote.preview"
-      final-label="Total credited"
-      :shows-rounding="Number(creditNote.preview.rounding) !== 0"
+      :totals="reviewed.preview"
+      :final-label="finalLabel"
+      :shows-rounding="Number(reviewed.preview.rounding) !== 0"
     />
-    <p v-if="returnsGoods">
-      The goods that came back are added to the stock again, if the invoice took them from the stock.
+    <p v-if="hint">
+      {{ hint }}
     </p>
     <p class="reason">
-      Reason: {{ creditNote.reason }}
+      Reason: {{ reviewed.reason }}
     </p>
     <form @submit.prevent="issue">
       <p
@@ -117,7 +114,7 @@ onMounted(() => dialog.value?.showModal())
           type="submit"
           :aria-disabled="isPending"
         >
-          {{ isPending ? 'Issuing…' : 'Issue credit note' }}
+          {{ isPending ? 'Issuing…' : `Issue ${noun}` }}
         </button>
         <button
           type="button"

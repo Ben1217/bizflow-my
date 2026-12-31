@@ -6,8 +6,8 @@ use App\Enums\PaymentStatus;
 use BcMath\Number;
 
 /**
- * How much of an issued invoice is paid and credited. It is worked out every time and never saved, so it always fits the
- * payments and credit notes.
+ * How much of an issued invoice is paid, credited and debited. It is worked out every time and never saved, so it always fits the
+ * payments and notes.
  */
 final readonly class InvoiceBalance
 {
@@ -17,9 +17,9 @@ final readonly class InvoiceBalance
     // What was paid too much, never below zero.
     public Number $refundDue;
 
-    public function __construct(Number $totalPayable, public Number $amountPaid, public Number $amountCredited)
+    public function __construct(Number $totalPayable, public Number $amountPaid, public Number $amountCredited, public Number $amountDebited)
     {
-        $left = $totalPayable->sub($amountCredited)->sub($amountPaid);
+        $left = $totalPayable->add($amountDebited)->sub($amountCredited)->sub($amountPaid);
         $nothing = $left->sub($left);
         $isOverpaid = $left->compare(0) < 0;
 

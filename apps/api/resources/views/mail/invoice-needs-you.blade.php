@@ -1,5 +1,5 @@
 {{-- Plain text, so nothing is escaped. All of it comes from the app itself. --}}
-Invoice {!! $number !!}
+{!! $name !!}
 Status: {!! $status !!}
 
 {!! $advice !!}

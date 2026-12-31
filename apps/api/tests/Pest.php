@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\CreateCreditNote;
+use App\Actions\CreateDebitNote;
 use App\Actions\IssueInvoice;
 use App\Enums\CompanyRole;
 use App\Invoicing\DraftInvoices;
@@ -8,6 +9,7 @@ use App\Jobs\SubmitInvoice;
 use App\Models\Company;
 use App\Models\CreditNote;
 use App\Models\Customer;
+use App\Models\DebitNote;
 use App\Models\MyInvoisConnection;
 use App\Models\MyInvoisSubmission;
 use App\Models\Payment;
@@ -20,6 +22,7 @@ use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CurrentCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Route as RegisteredRoute;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
@@ -167,17 +170,39 @@ function issuedIn(Company $company, string $price = '100', array $changes = []):
         ], $user);
 
         $issue = fn (): SalesDocument => app(IssueInvoice::class)->handle($draft, $draft->version, "issue-{$draft->id}", $user);
-        if (MyInvoisConnection::query()->exists()) {
-            return $issue();
-        }
 
-        $connection = MyInvoisConnection::factory()->create();
-        try {
-            return Queue::fakeFor($issue, [SubmitInvoice::class]);
-        } finally {
-            $connection->delete();
-        }
+        return whileConnected($issue);
     });
+}
+
+/**
+ * Issues something for the current company, which gets a connection for just that moment when it has none. Then nothing is sent.
+ *
+ * @template TDocument of SalesDocument
+ *
+ * @param  Closure(): TDocument  $issue
+ * @return TDocument
+ */
+function whileConnected(Closure $issue): SalesDocument
+{
+    if (MyInvoisConnection::query()->exists()) {
+        return $issue();
+    }
+
+    $connection = MyInvoisConnection::factory()->create();
+    try {
+        return Queue::fakeFor($issue, [SubmitInvoice::class]);
+    } finally {
+        $connection->delete();
+    }
+}
+
+/**
+ * LHDN refuses a note that waits to be sent, so from then on only this app decides whether it can be cancelled.
+ */
+function letLhdnRefuse(string $noteId): void
+{
+    DB::table('sales_documents')->where('id', $noteId)->where('status', 'queued')->update(['status' => 'rejected']);
 }
 
 /**
@@ -260,8 +285,17 @@ function paymentOf(SalesDocument $invoice, array $attributes = []): Payment
  */
 function creditNoteOf(SalesDocument $invoice): CreditNote
 {
-    return currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn (): CreditNote => app(CreateCreditNote::class)
-        ->handle($invoice, 'Damaged', [['line' => 1, 'amount' => '1.00']], (string) Str::uuid(), User::factory()->create()));
+    return currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn (): CreditNote => whileConnected(fn (): CreditNote => app(CreateCreditNote::class)
+        ->handle($invoice, 'Damaged', [['line' => 1, 'amount' => '1.00']], (string) Str::uuid(), User::factory()->create())));
+}
+
+/**
+ * Issues a real debit note for RM 1.00 on the first line of a valid invoice.
+ */
+function debitNoteOf(SalesDocument $invoice): DebitNote
+{
+    return currentCompany()->runFor(Company::query()->findOrFail($invoice->company_id), fn (): DebitNote => whileConnected(fn (): DebitNote => app(CreateDebitNote::class)
+        ->handle($invoice, 'Price was too low', [['line' => 1, 'amount' => '1.00']], (string) Str::uuid(), User::factory()->create())));
 }
 
 /**

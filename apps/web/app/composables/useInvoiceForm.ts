@@ -29,13 +29,13 @@ export interface EditedLine {
   saved?: { position: number, tax_name: string | null, tax_type_code: string | null, tax_percentage: string | null }
 }
 
-/** How far an issued invoice got with LHDN. */
+/** How far an issued invoice or note got with LHDN. */
 export interface InvoiceSubmission {
   is_connected: boolean
   uuid: string | null
   submitted_at: string | null
   validated_at: string | null
-  // The public page at LHDN, only for a valid invoice.
+  // The public page at LHDN, only for a valid document.
   validation_link: string | null
   errors: { code: string | null, message: string }[]
   // Why it is not sent yet, or why the result is not known.
@@ -85,16 +85,16 @@ export interface InvoicePayment {
   voided_at: string | null
 }
 
-/** A credit note, as its invoice lists it. */
-interface ListedCreditNote {
+/** A credit or debit note, as its invoice lists it. */
+export interface ListedNote {
   id: string
   number: string
-  status: CreditNoteStatus
+  status: NoteStatus
   issue_date: string
   total_payable: string
 }
 
-/** What a line of a valid invoice still allows, after every credit note that is not cancelled. */
+/** What can still be credited on a line of a valid invoice, after every credit and debit note that is not cancelled. */
 export interface CreditLeft {
   // The position on the invoice.
   line: number
@@ -141,11 +141,13 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   payment_status?: PaymentStatus
   amount_paid?: string
   amount_credited?: string
+  amount_debited?: string
   balance?: string
-  // What was paid too much, after the credit notes.
+  // What was paid too much, after the credit and debit notes.
   refund_due?: string
   payments?: InvoicePayment[]
-  credit_notes?: ListedCreditNote[]
+  credit_notes?: ListedNote[]
+  debit_notes?: ListedNote[]
   credit_left?: CreditLeft[]
   lhdn?: InvoiceSubmission
   cancellation?: InvoiceCancellation

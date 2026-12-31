@@ -44,25 +44,18 @@ class AuditLog extends Model
      * @param  User|null  $user  none when the app did it by itself
      * @param  array<string, mixed>  $details
      */
-    public static function ofInvoice(string $action, SalesDocument $invoice, ?User $user, array $details = []): void
+    public static function ofDocument(string $action, SalesDocument $document, ?User $user, array $details = []): void
     {
         (new self)->forceFill([
             'user_id' => $user?->id,
             'action' => $action,
-            'subject_type' => 'invoice',
-            'subject_id' => $invoice->id,
-            'details' => ['number' => $invoice->number, ...$details],
-        ])->save();
-    }
-
-    public static function ofCreditNote(string $action, CreditNote $note, User $user): void
-    {
-        (new self)->forceFill([
-            'user_id' => $user->id,
-            'action' => $action,
-            'subject_type' => 'credit_note',
-            'subject_id' => $note->id,
-            'details' => ['number' => $note->number, 'invoice_id' => $note->original_document_id],
+            'subject_type' => $document->type->value,
+            'subject_id' => $document->id,
+            'details' => [
+                'number' => $document->number,
+                ...($document instanceof Note ? ['invoice_id' => $document->original_document_id] : []),
+                ...$details,
+            ],
         ])->save();
     }
 

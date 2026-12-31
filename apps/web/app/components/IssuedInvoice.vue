@@ -24,17 +24,7 @@ const details = computed(() => [
 
 const canBeCorrected = computed(() => isCorrectable(invoice.status))
 
-// With these, LHDN already said that the invoice will not become valid.
-const FINAL_PROBLEMS = ['cancelled', 'reasons_missing']
-
-const qrCodeHint = computed(() => {
-  const { status, lhdn } = invoice
-  if (lhdn?.validation_link) {
-    return 'The PDF has LHDN’s QR code.'
-  }
-  const isWaiting = ['queued', 'submitted'].includes(status) && lhdn?.is_connected && !FINAL_PROBLEMS.includes(lhdn.problem ?? '')
-  return isWaiting ? 'The PDF gets LHDN’s QR code once LHDN finds the invoice valid. Download it again then.' : ''
-})
+const pdfHint = computed(() => qrCodeHint('invoice', invoice.status, invoice.lhdn))
 
 onMounted(() => {
   if (takesFocus) {
@@ -56,6 +46,7 @@ onMounted(() => {
     >
       {{ notice }}
     </p>
+    <RefusedNotes :invoice="invoice" />
     <p v-if="canBeCorrected">
       LHDN refused this invoice, so you can correct it. It keeps its number.
     </p>
@@ -90,8 +81,8 @@ onMounted(() => {
         Duplicate
       </button>
     </div>
-    <p v-if="qrCodeHint">
-      {{ qrCodeHint }}
+    <p v-if="pdfHint">
+      {{ pdfHint }}
     </p>
     <dl class="details">
       <div
@@ -105,6 +96,7 @@ onMounted(() => {
 
     <InvoiceSubmission
       v-if="invoice.lhdn"
+      noun="invoice"
       :invoice="invoice"
       :submission="invoice.lhdn"
       @updated="changed => emit('updated', changed)"
@@ -294,7 +286,21 @@ onMounted(() => {
       @updated="changed => emit('updated', changed)"
     />
 
-    <InvoiceCreditNotes :invoice="invoice" />
+    <InvoiceNotes
+      noun="credit note"
+      :invoice-id="invoice.id"
+      :notes="invoice.credit_notes"
+      :can-create="hasCreditLeft(invoice)"
+      explanation="A credit note lowers what the customer owes, and this invoice stays as it is."
+      :closed-reason="canHaveNotes(invoice) ? 'Everything on this invoice is credited.' : undefined"
+    />
+    <InvoiceNotes
+      noun="debit note"
+      :invoice-id="invoice.id"
+      :notes="invoice.debit_notes"
+      :can-create="canHaveNotes(invoice)"
+      explanation="A debit note raises what the customer owes, and this invoice stays as it is."
+    />
 
     <section v-if="invoice.notes">
       <h2>Notes</h2>

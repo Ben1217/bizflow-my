@@ -4,7 +4,7 @@ namespace App\Stock;
 
 use App\Actions\ChangeStock;
 use App\Enums\StockReason;
-use App\Invoicing\CreditNoteRefusedException;
+use App\Invoicing\NoteRefusedException;
 use App\Invoicing\PrintedNumber;
 use App\Models\CreditNote;
 use App\Models\Product;
@@ -186,25 +186,58 @@ class InvoiceStock
     }
 
     /**
+     * What takeBackGoods() would refuse as the stock is now, without changing anything.
+     *
+     * @throws NoteRefusedException
+     */
+    public function refuseIfGoodsAreGone(CreditNote $note): void
+    {
+        $added = $this->added([$note->number]);
+        if ($added === [] || $this->currentCompany->get()->allow_negative_stock) {
+            return;
+        }
+
+        $levels = StockLevel::query()->whereIn('product_id', array_keys($added))->pluck('quantity', 'product_id');
+        $gone = array_filter($added, fn (string $quantity, string $id): bool => (new Number($quantity))->compare($levels[$id] ?? '0') > 0, ARRAY_FILTER_USE_BOTH);
+        if ($gone !== []) {
+            $products = Product::query()->findMany(array_keys($gone))->keyBy('id');
+
+            throw NoteRefusedException::goodsAreGone(array_map(
+                fn (string $quantity, string $id): string => $this->goneMessage($products->findOrFail($id), $quantity, $levels[$id] ?? '0'),
+                $gone,
+                array_keys($gone),
+            ));
+        }
+    }
+
+    /**
      * Undoes returnGoods(), or refuses with every product that is short. The exception then undoes all changes.
      *
-     * @throws CreditNoteRefusedException
+     * @param  bool  $isCertain  whether it happens even when the stock goes below zero, because LHDN has cancelled the note
+     *
+     * @throws NoteRefusedException
      */
-    public function takeBackGoods(CreditNote $note, User $user): void
+    public function takeBackGoods(CreditNote $note, bool $isCertain, ?User $user): void
     {
         $shortages = [];
         foreach ($this->added([$note->number]) as $productId => $quantity) {
             $product = Product::query()->findOrFail($productId);
             try {
-                $this->changeStock->handle($product, StockReason::ReturnCancelled, $quantity, $note->number, $user);
+                $this->changeStock->handle($product, StockReason::ReturnCancelled, $quantity, $note->number, $user, mayGoBelowZero: $isCertain);
             } catch (StockChangeRefusedException $exception) {
-                $shortages[] = "{$product->name} ({$product->sku}): ".PrintedNumber::quantity($quantity)." came back, and the current level is {$exception->level}.";
+                $shortages[] = $this->goneMessage($product, $quantity, (string) $exception->level);
             }
         }
 
         if ($shortages !== []) {
-            throw CreditNoteRefusedException::goodsAreGone($shortages);
+            throw NoteRefusedException::goodsAreGone($shortages);
         }
+    }
+
+    private function goneMessage(Product $product, string $cameBack, string $level): string
+    {
+        return "{$product->name} ({$product->sku}): ".PrintedNumber::quantity($cameBack).' came back, and the current level is '
+            .PrintedNumber::quantity($level).'.';
     }
 
     /**

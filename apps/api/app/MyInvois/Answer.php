@@ -2,6 +2,8 @@
 
 namespace App\MyInvois;
 
+use App\Enums\DocumentType;
+
 /**
  * What LHDN did with a document.
  */
@@ -36,10 +38,10 @@ readonly class Answer
     /**
      * Refused by the app itself, because LHDN would not take it.
      */
-    public static function tooLarge(): self
+    public static function tooLarge(DocumentType $type): self
     {
         return self::rejected([[
-            'code' => null, 'message' => 'The app did not send this invoice, because it is larger than the 300 KB that LHDN accepts.',
+            'code' => null, 'message' => "The app did not send this {$type->noun()}, because it is larger than the 300 KB that LHDN accepts.",
         ]]);
     }
 

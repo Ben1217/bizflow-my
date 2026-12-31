@@ -1,35 +1,56 @@
-<script setup lang="ts">
-import type { CreditNote } from '~/composables/useCreditNote'
+<script setup lang="ts" generic="AnyNote extends Note">
+import type { Note, NoteNoun } from '~/composables/useNote'
 
 // Show it with v-if, so that it opens at once.
-const { note } = defineProps<{ note: CreditNote }>()
-const emit = defineEmits<{ cancelled: [note: CreditNote], close: [] }>()
+const { noun, note } = defineProps<{
+  noun: NoteNoun
+  note: AnyNote
+  // Whether goods that the note added to the stock are taken out again.
+  takesStock?: boolean
+}>()
+const emit = defineEmits<{ cancelled: [note: AnyNote], reloaded: [note: AnyNote], close: [] }>()
 
-// The same as the server allows.
+// As long as LHDN allows.
 const LONGEST_REASON = 300
 
-const url = `${useCompanyPaths().api}/credit-notes/${encodeURIComponent(note.id)}/cancel`
-const { fieldErrors, requestError, isPending, request } = useRecordRequests('credit note')
+const url = `${useCompanyPaths().api}/${documentFolder(noun)}/${encodeURIComponent(note.id)}`
+const { fieldErrors, requestError, isPending, request } = useRecordRequests(noun)
 const dialog = useTemplateRef('dialog')
 const reason = ref('')
 
-// A cancelled invoice gave all its goods back, so the stock stays as it is.
-const takesStock = computed(() => note.invoice.status !== 'cancelled' && note.lines.some(({ goods_returned: returned }) => returned))
+const hint = computed(() => {
+  const count = `${reason.value.length} of ${LONGEST_REASON} characters.`
+  return note.status === 'valid' ? `${count} It is sent to LHDN.` : count
+})
 
 async function cancelNote() {
   // The button is not really disabled meanwhile, because the browser would take the focus away.
   if (isPending.value) {
     return
   }
-  const response = await request<{ data: CreditNote }>(url, 'POST', { reason: reason.value }, { action: 'cancelled' })
+  const response = await request<{ data: AnyNote }>(`${url}/cancel`, 'POST', { reason: reason.value }, { action: 'cancelled' })
 
   if (response?.body) {
     dialog.value?.close()
     emit('cancelled', response.body.data)
+    return
   }
-  else if (fieldErrors.value.reason) {
+  if (fieldErrors.value.reason) {
     await nextTick()
     dialog.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    return
+  }
+  await reload()
+}
+
+/** The note may have changed even so, for example when LHDN gave no clear answer. */
+async function reload() {
+  try {
+    const { data } = await $fetch<{ data: AnyNote }>(url)
+    emit('reloaded', data)
+  }
+  catch {
+    // The dialog already says what went wrong, and the page behind it stays as it was.
   }
 }
 
@@ -60,9 +81,10 @@ onMounted(() => dialog.value?.showModal())
     @close="onClose"
   >
     <h2 id="cancel-note-title">
-      Cancel credit note {{ note.number }}?
+      Cancel {{ noun }} {{ note.number }}?
     </h2>
     <p id="cancel-note-message">
+      {{ note.status === 'valid' ? 'It is cancelled at LHDN and in this app.' : '' }}
       Invoice {{ note.invoice.number }} then counts as if this note was never issued.
       {{ takesStock ? 'Goods that it added to the stock are taken out again.' : '' }}
       The number is not used again. This cannot be undone.
@@ -75,7 +97,7 @@ onMounted(() => dialog.value?.showModal())
         type="textarea"
         required
         :maxlength="LONGEST_REASON"
-        :hint="`${reason.length} of ${LONGEST_REASON} characters.`"
+        :hint="hint"
         :errors="fieldErrors.reason"
       />
       <p
@@ -97,7 +119,7 @@ onMounted(() => dialog.value?.showModal())
           :disabled="isPending"
           @click="dialog?.close()"
         >
-          Keep credit note
+          Keep {{ noun }}
         </button>
       </div>
     </form>

@@ -70,6 +70,8 @@ async function openPage(id = 'new') {
   mounted = page
   await vi.waitFor(() => expect(page.text()).not.toContain('Loading'))
   await flushPromises()
+  // The test decides when the user has stopped typing. Otherwise a slow computer saves an invoice that is only half typed.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   return page
 }
 
@@ -96,9 +98,6 @@ const statusOf = (page: VueWrapper) => page.get('.actions [role="status"]').text
 
 // The same time as in useAutosave.ts.
 const AUTOSAVE_DELAY_MS = 1000
-
-/** Lets a test decide when the user has stopped typing for long enough. */
-const stopTheClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 
 /** Keeps the answers of a handler back, until the test gives them. */
 function answerLater(handler: typeof handlers.create) {
@@ -292,7 +291,7 @@ test('the up and down arrows choose a suggested unit code instead of another lin
   expect(arrow.defaultPrevented).toBe(false)
   expect(document.activeElement).toBe(unit.element)
   // One list for all lines, because it is long.
-  await vi.waitFor(() => expect(page.findAll('datalist')).toHaveLength(1), { timeout: 5000 })
+  await vi.waitFor(() => expect(page.findAll('datalist')).toHaveLength(1))
   expect(unit.attributes('list')).toBe(page.get('datalist').attributes('id'))
   // Room to type a name instead of a code.
   expect(unit.attributes('maxlength')).toBeUndefined()
@@ -373,7 +372,6 @@ test('saves shortly after typing stops, and says so', async () => {
   const answers = answerLater(handlers.replace)
   const page = await openPage(invoiceId)
   expect(statusOf(page)).toBe('Saved')
-  stopTheClock()
 
   await field(page, 'Notes').setValue('First')
   vi.advanceTimersByTime(AUTOSAVE_DELAY_MS - 1)
@@ -394,7 +392,6 @@ test('saves shortly after typing stops, and says so', async () => {
 
 test('an untouched invoice is not saved by itself', async () => {
   const page = await openPage()
-  stopTheClock()
 
   await buttonOf(page, 'Add line')?.trigger('click')
   await cell(page, 1, 'Description').setValue('Typed')
@@ -409,7 +406,6 @@ test('an untouched invoice is not saved by itself', async () => {
 test('a new invoice is created once, and then replaced', async () => {
   const sent = captureBody(handlers.replace, { ...invoice, version: 5 })
   const page = await openPage()
-  stopTheClock()
 
   await cell(page, 1, 'Description').setValue('Consulting')
   vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
@@ -430,7 +426,6 @@ test('sends one save at a time, and what was typed meanwhile after it', async ()
     return new Promise(resolve => answers.push(resolve))
   })
   const page = await openPage(invoiceId)
-  stopTheClock()
   await field(page, 'Notes').setValue('First')
   vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
   await vi.waitFor(() => expect(answers).toHaveLength(1))
@@ -457,7 +452,6 @@ test('sends one save at a time, and what was typed meanwhile after it', async ()
 test('a change that is undone while its save runs is saved again', async () => {
   const answers = answerLater(handlers.replace)
   const page = await openPage(invoiceId)
-  stopTheClock()
   await field(page, 'Notes').setValue('Other')
   vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
   await vi.waitFor(() => expect(answers).toHaveLength(1))
@@ -473,7 +467,6 @@ test('a change that is undone while its save runs is saved again', async () => {
 test('a refused autosave marks the field, keeps the focus, and waits for the next change', async () => {
   handlers.replace.mockImplementation(failWith(422, { message: 'Invalid.', errors: { 'lines.0.quantity': ['Wrong quantity.'] } }))
   const page = await openPage(invoiceId)
-  stopTheClock()
   const notes = field(page, 'Notes')
   notes.element.focus()
   await cell(page, 1, 'Quantity').setValue('')
@@ -496,7 +489,6 @@ test('a refused autosave marks the field, keeps the focus, and waits for the nex
 async function openConflict() {
   handlers.replace.mockImplementation(failWith(409, staleVersion))
   const page = await openPage(invoiceId)
-  stopTheClock()
   await field(page, 'Notes').setValue('My text')
   vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
   await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(true))
@@ -576,12 +568,18 @@ test('the dialog stays when the newer version could not be loaded', async () => 
   await vi.waitFor(() => expect(page.find('dialog').exists()).toBe(false))
 })
 
+/** Nuxt needs a running clock to change the page. An autosave that was waiting on the stopped clock never starts. */
+async function leavePage() {
+  vi.useRealTimers()
+  await useRouter().push(`${companyPath}/customers`)
+}
+
 test('leaving the page saves first', async () => {
   const sent = captureBody(handlers.replace, { ...invoice, version: 5 })
   const page = await openPage(invoiceId)
   await field(page, 'Notes').setValue('Last words')
 
-  await useRouter().push(`${companyPath}/customers`)
+  await leavePage()
 
   expect(sent.body).toMatchObject({ notes: 'Last words' })
   expect(useRouter().currentRoute.value.path).toBe(`${companyPath}/customers`)
@@ -591,7 +589,7 @@ test('leaving a new invoice saves it without going to its address', async () => 
   const page = await openPage()
   await field(page, 'Notes').setValue('Last words')
 
-  await useRouter().push(`${companyPath}/customers`)
+  await leavePage()
 
   expect(handlers.create).toHaveBeenCalledOnce()
   expect(navigate).not.toHaveBeenCalled()
@@ -604,13 +602,13 @@ test('leaving asks first when the last changes could not be saved', async () => 
   const page = await openPage(invoiceId)
   await field(page, 'Notes').setValue('Last words')
 
-  await useRouter().push(`${companyPath}/customers`)
+  await leavePage()
   expect(confirm).toHaveBeenCalledOnce()
   expect(useRouter().currentRoute.value.path).toBe(`${pagePath}/${invoiceId}`)
   expect(field(page, 'Notes').element.value).toBe('Last words')
 
   confirm.mockReturnValue(true)
-  await useRouter().push(`${companyPath}/customers`)
+  await leavePage()
   expect(useRouter().currentRoute.value.path).toBe(`${companyPath}/customers`)
 })
 

@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Enums\DocumentType;
 use App\Enums\InvoiceAlert;
 use App\Jobs\SendInvoiceNotification;
 use App\Models\AuditLog;
@@ -12,7 +13,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Has an email sent to the person who issued the invoice, or who last corrected it. There is one for each attempt and
+ * Has an email sent to the person who issued the invoice or note, or who last corrected it. There is one for each attempt and
  * result, and trouble with it never changes the invoice or stops the sending.
  */
 class NotifyIssuer
@@ -65,7 +66,7 @@ class NotifyIssuer
     private function latest(array $actions, string $invoiceId, string $moment): ?AuditLog
     {
         return AuditLog::query()
-            ->where(fn (CompanyBuilder $invoice) => $invoice->where('subject_type', 'invoice')->where('subject_id', $invoiceId))
+            ->where(fn (CompanyBuilder $invoice) => $invoice->whereIn('subject_type', DocumentType::cases())->where('subject_id', $invoiceId))
             ->whereIn('action', $actions)
             ->where('created_at', '<=', $moment)
             ->orderByDesc('created_at')

@@ -76,8 +76,8 @@ Status on 30 December 2026. LHDN replied on 29 December 2026 and allows these te
 | SB-7 | Line discount mapped in each candidate way | Record which mapping validates | Done: all valid |
 | SB-8 | Resubmit an invalid document under the same number | Record whether it is accepted | Done: valid |
 | SB-9 | Cancel inside the window, with the real button | Cancelled; stock reversed | Allowed by LHDN, not run yet (a script did it once) |
-| SB-10 | Cancel an invoice that has an active credit note | `ActiveReferencingDocuments` handled | Allowed by LHDN, not run yet |
-| SB-11 | Credit note referencing a valid invoice | Valid | Allowed by LHDN, not run yet |
+| SB-10 | Cancel an invoice that has an active credit note | `ActiveReferencingDocuments` handled | Open, on hold: no sandbox submissions until the owner allows them again |
+| SB-11 | Credit note referencing a valid invoice | Valid | Open, on hold: no sandbox submissions until the owner allows them again |
 | SB-12 | Two workers submit the same document at once | One submission | Allowed by LHDN, not run yet |
 | SB-13 | Kill the worker right after the request is sent | Reconcile finds the document; no duplicate | Allowed by LHDN, not run yet |
 | SB-14 | Clear the token cache mid-run | One new login, call succeeds | Allowed by LHDN, not run yet |

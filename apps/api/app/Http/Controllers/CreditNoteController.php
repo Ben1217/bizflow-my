@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\CancelCreditNote;
+use App\Actions\CancelDocument;
 use App\Actions\CreateCreditNote;
-use App\Http\Requests\CancelCreditNoteRequest;
+use App\Actions\RequestSubmission;
+use App\Actions\RequestValidation;
+use App\Enums\DocumentType;
+use App\Http\Requests\CancelNoteRequest;
 use App\Http\Requests\CreateCreditNoteRequest;
 use App\Http\Requests\PreviewCreditNoteRequest;
 use App\Http\Resources\CreditNoteResource;
@@ -14,8 +17,8 @@ use App\Models\CreditNote;
 use App\Models\SalesDocument;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Attributes\Controllers\Authorize;
-use Illuminate\Support\Arr;
 
 class CreditNoteController extends Controller
 {
@@ -27,18 +30,10 @@ class CreditNoteController extends Controller
         SalesDocument $invoice,
         PrepareCreditNote $prepareCreditNote,
     ): JsonResponse {
-        $invoice->refuseUnlessCreditable();
+        $invoice->refuseUnlessNotesAllowed(DocumentType::CreditNote);
         $lines = $request->creditLines();
-        $prepared = $prepareCreditNote->handle($invoice, $lines);
-        $positions = Arr::sort(array_column($lines, 'line'));
 
-        return response()->json(['data' => [
-            'lines' => array_map(
-                fn (int $position, array $row): array => ['line' => $position, ...Arr::only($row, ['taxable', 'tax', 'total'])],
-                $positions, $prepared->rows,
-            ),
-            ...$prepared->totals,
-        ]]);
+        return response()->json(['data' => $prepareCreditNote->handle($invoice, $lines)->preview(array_column($lines, 'line'))]);
     }
 
     #[Authorize('view', 'invoice')]
@@ -63,16 +58,31 @@ class CreditNoteController extends Controller
         return new CreditNoteResource($creditNote->load(CreditNote::SHOWN_RELATIONS));
     }
 
+    #[Authorize('send', 'creditNote')]
+    public function send(Request $request, Company $company, CreditNote $creditNote, RequestSubmission $requestSubmission): CreditNoteResource
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return new CreditNoteResource($requestSubmission->handle($creditNote, $user));
+    }
+
+    #[Authorize('send', 'creditNote')]
+    public function check(Company $company, CreditNote $creditNote, RequestValidation $requestValidation): CreditNoteResource
+    {
+        return new CreditNoteResource($requestValidation->handle($creditNote));
+    }
+
     #[Authorize('cancel', 'creditNote')]
     public function cancel(
-        CancelCreditNoteRequest $request,
+        CancelNoteRequest $request,
         Company $company,
         CreditNote $creditNote,
-        CancelCreditNote $cancelCreditNote,
+        CancelDocument $cancelDocument,
     ): CreditNoteResource {
         /** @var User $user */
         $user = $request->user();
 
-        return new CreditNoteResource($cancelCreditNote->handle($creditNote, $request->validated('reason'), $user));
+        return new CreditNoteResource($cancelDocument->handle($creditNote, $request->validated('reason'), $user));
     }
 }

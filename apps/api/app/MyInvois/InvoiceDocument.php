@@ -3,16 +3,21 @@
 namespace App\MyInvois;
 
 use App\Enums\IdType;
+use App\Enums\SubmissionStatus;
 use App\Enums\TaxType;
 use App\Invoicing\TaxSubtotal;
+use App\Models\Note;
 use App\Models\SalesDocument;
 use App\Models\SalesDocumentLine;
 use Carbon\CarbonInterface;
 use LogicException;
 
 /**
- * Writes an issued invoice as the JSON that LHDN accepts, from the details that were copied when it was issued:
+ * Writes an issued invoice, credit note or debit note as the JSON that LHDN accepts, from the details that were copied when
+ * it was issued. A note is an "Invoice" there too, with another type code and a reference to the original:
  * https://sdk.myinvois.hasil.gov.my/documents/invoice-v1-0/ (read 2026-12-26)
+ * https://sdk.myinvois.hasil.gov.my/documents/credit-v1-0/ (read 2026-12-30)
+ * https://sdk.myinvois.hasil.gov.my/documents/debit-v1-0/ (read 2026-12-30)
  *
  * MissingInvoiceDetails makes sure before issuing that everything here is present.
  */
@@ -20,8 +25,6 @@ class InvoiceDocument
 {
     // Version 1.1 is the same with a digital signature, which needs a certificate of the company.
     private const VERSION = '1.0';
-
-    private const INVOICE = '01';
 
     private const CURRENCY = 'MYR';
 
@@ -67,8 +70,9 @@ class InvoiceDocument
             'ID' => $this->value($invoice->number),
             'IssueDate' => $this->value($moment->format('Y-m-d')),
             'IssueTime' => $this->value($moment->format('H:i:s\Z')),
-            'InvoiceTypeCode' => $this->value(self::INVOICE, ['listVersionID' => self::VERSION]),
+            'InvoiceTypeCode' => $this->value($invoice->type->lhdnCode(), ['listVersionID' => self::VERSION]),
             'DocumentCurrencyCode' => $this->value(self::CURRENCY),
+            ...($invoice instanceof Note ? ['BillingReference' => $this->original($invoice)] : []),
             'AccountingSupplierParty' => [['Party' => [$this->supplier($company)]]],
             'AccountingCustomerParty' => [['Party' => [
                 $customer['is_general_public'] ? $this->generalPublic() : $this->buyer($customer),
@@ -83,6 +87,22 @@ class InvoiceDocument
             [...self::NAMESPACES, 'Invoice' => [$document]],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         );
+    }
+
+    /**
+     * LHDN needs both its own ID of the original invoice and our number.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function original(Note $note): array
+    {
+        $uuid = $note->invoice?->submissions->firstWhere('status', SubmissionStatus::Accepted)->document_uuid
+            ?? throw new LogicException("LHDN does not have the invoice of note {$note->id}.");
+
+        return [['InvoiceDocumentReference' => [[
+            'ID' => $this->value($note->invoice->number),
+            'UUID' => $this->value($uuid),
+        ]]]];
     }
 
     /**

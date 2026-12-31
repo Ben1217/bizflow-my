@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Invoice, InvoiceCancellation } from '~/composables/useInvoiceForm'
+import type { Invoice, InvoiceCancellation, ListedNote } from '~/composables/useInvoiceForm'
 
 const { invoice, cancellation } = defineProps<{ invoice: Invoice, cancellation: InvoiceCancellation }>()
 const emit = defineEmits<{ updated: [invoice: Invoice] }>()
@@ -11,7 +11,17 @@ const message = ref('')
 const hasPayments = computed(() => invoice.payments?.some(({ voided_at }) => !voided_at) ?? false)
 const isValid = computed(() => invoice.status === 'valid')
 const hasResult = computed(() => isValid.value || ['invalid', 'rejected'].includes(invoice.status))
-const activeNotes = computed(() => invoice.credit_notes?.filter(({ status }) => status !== 'cancelled').map(({ number }) => number) ?? [])
+const numbersOf = (notes: ListedNote[] = []) => notes.filter(({ status }) => status !== 'cancelled').map(({ number }) => number)
+const activeCredits = computed(() => numbersOf(invoice.credit_notes))
+const activeDebits = computed(() => numbersOf(invoice.debit_notes))
+const activeNotes = computed(() => [...activeCredits.value, ...activeDebits.value])
+const activeKinds = computed(() => {
+  if (activeCredits.value.length > 0 && activeDebits.value.length > 0) {
+    return 'credit and debit notes'
+  }
+  const kind = activeDebits.value.length > 0 ? 'debit' : 'credit'
+  return activeNotes.value.length === 1 ? `a ${kind} note` : `${kind} notes`
+})
 const canCancel = computed(() => hasResult.value && !cancellation.is_too_late && !hasPayments.value && activeNotes.value.length === 0)
 
 const explanation = computed(() => {
@@ -25,8 +35,7 @@ const explanation = computed(() => {
     return 'This invoice has payments. Void them first, and then you can cancel it.'
   }
   if (activeNotes.value.length > 0) {
-    const notes = activeNotes.value.length === 1 ? 'a credit note' : 'credit notes'
-    return `This invoice has ${notes}. Cancel ${activeNotes.value.join(', ')} first, and then you can cancel the invoice.`
+    return `This invoice has ${activeKinds.value}. Cancel ${activeNotes.value.join(', ')} first, and then you can cancel the invoice.`
   }
   if (!isValid.value) {
     return 'LHDN has no valid copy of this invoice, so it is cancelled only in this app.'

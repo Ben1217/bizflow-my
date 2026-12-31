@@ -4,6 +4,8 @@ namespace App\Actions;
 
 use App\Enums\DocumentStatus;
 use App\Enums\SubmissionStatus;
+use App\Invoicing\CancellationGuard;
+use App\Invoicing\NoteRefusedException;
 use App\Models\AuditLog;
 use App\Models\MyInvoisConnection;
 use App\Models\SalesDocument;
@@ -18,10 +20,10 @@ use App\MyInvois\MyInvoisUnavailableException;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Cancels an invoice for the user, at LHDN too when it is valid there. The request is saved before LHDN is asked, so that
+ * Cancels an invoice, credit note or debit note for the user, at LHDN too when it is valid there. The request is saved before LHDN is asked, so that
  * a lost answer or a crash leaves a trace that the next try or SettleCancellation clears up.
  */
-class CancelInvoice
+class CancelDocument
 {
     // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
     private const ATTEMPTS = 3;
@@ -33,39 +35,41 @@ class CancelInvoice
     public function __construct(
         private readonly AccessTokens $accessTokens,
         private readonly DocumentService $documentService,
+        private readonly CancellationGuard $cancellationGuard,
         private readonly FinishCancellation $finishCancellation,
         private readonly SettleCancellation $settleCancellation,
     ) {}
 
     /**
      * @throws CannotCancelException
+     * @throws NoteRefusedException
      */
     public function handle(SalesDocument $document, string $reason, User $user): SalesDocument
     {
-        $earlier = DB::transaction(fn (): ?array => $this->start($document->id, $reason, $user), self::ATTEMPTS);
+        $earlier = DB::transaction(fn (): ?array => $this->start($document, $reason, $user), self::ATTEMPTS);
         $invoice = $document->refresh();
         if ($earlier !== null) {
             $this->cancelAtLhdn($invoice, $reason, $earlier, $user);
         }
 
-        return $invoice->refresh()->load(SalesDocument::SHOWN_RELATIONS);
+        return $invoice->refresh()->load($invoice::SHOWN_RELATIONS);
     }
 
     /**
      * @return array<string, mixed>|null the request before this one, or null when LHDN need not be asked
      */
-    private function start(string $invoiceId, string $reason, User $user): ?array
+    private function start(SalesDocument $document, string $reason, User $user): ?array
     {
-        $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($invoiceId);
+        $invoice = $document->lockAgain();
         if ($invoice->status === DocumentStatus::Cancelled) {
             // Asking twice is not a mistake.
             return null;
         }
-        $this->refuseUnlessPossible($invoice);
+        $this->cancellationGuard->refuseUnlessPossible($invoice);
 
         if ($invoice->status !== DocumentStatus::Valid) {
             // LHDN has no valid document that it could cancel.
-            $this->finishCancellation->handle($invoice->id, $reason, now(), $user);
+            $this->finishCancellation->handle($invoice, $reason, now(), $user);
 
             return null;
         }
@@ -73,35 +77,18 @@ class CancelInvoice
 
         $earlier = $invoice->only(self::REQUEST);
         $invoice->forceFill(['cancel_requested_at' => now(), 'cancel_reason' => $reason])->save();
-        AuditLog::ofInvoice('cancel_requested', $invoice, $user);
+        AuditLog::ofDocument('cancel_requested', $invoice, $user);
 
         return $earlier;
-    }
-
-    private function refuseUnlessPossible(SalesDocument $invoice): void
-    {
-        if ($invoice->status === DocumentStatus::Draft) {
-            throw CannotCancelException::draft();
-        }
-        if (! $invoice->status->canBeCancelled()) {
-            throw CannotCancelException::withLhdn();
-        }
-        if ($invoice->payments()->whereNull('voided_at')->exists()) {
-            throw CannotCancelException::hasPayments();
-        }
-        $notes = $invoice->activeCreditNotes();
-        if ($notes->isNotEmpty()) {
-            throw CannotCancelException::hasCreditNotes($notes->pluck('number')->all());
-        }
     }
 
     private function refuseUnlessPossibleAtLhdn(SalesDocument $invoice): void
     {
         if ($invoice->isBeingCancelled()) {
-            throw CannotCancelException::inProgress();
+            throw CannotCancelException::inProgress($invoice->type);
         }
         if ($invoice->isTooLateToCancel()) {
-            throw CannotCancelException::tooLate();
+            throw CannotCancelException::tooLate($invoice->type);
         }
         if (! MyInvoisConnection::query()->exists()) {
             throw CannotCancelException::notConnected();
@@ -123,8 +110,8 @@ class CancelInvoice
         }
 
         match ($answer->kind) {
-            CancellationKind::Cancelled => $this->finishCancellation->handle($invoice->id, $reason, now(), $user),
-            CancellationKind::Unclear => $this->settle($invoice, $user) ?: throw CannotCancelException::unclear(),
+            CancellationKind::Cancelled => $this->finishCancellation->handle($invoice, $reason, now(), $user),
+            CancellationKind::Unclear => $this->settle($invoice, $user) ?: throw CannotCancelException::unclear($invoice->type),
             CancellationKind::NotTaken, CancellationKind::TokenRefused => $this->giveUp($invoice, $answer, $earlier),
             default => $this->acceptRefusal($invoice, $answer, $earlier, $user),
         };
@@ -200,9 +187,9 @@ class CancelInvoice
         $this->replaceRequest($invoice, $isCancelled === null ? $earlier : self::NO_REQUEST);
 
         throw match ($answer->kind) {
-            CancellationKind::TooLate => CannotCancelException::tooLate(),
+            CancellationKind::TooLate => CannotCancelException::tooLate($invoice->type),
             CancellationKind::Referenced => CannotCancelException::referenced(),
-            default => CannotCancelException::refused($answer->message),
+            default => CannotCancelException::refused($invoice->type, $answer->message),
         };
     }
 
@@ -212,7 +199,7 @@ class CancelInvoice
     private function replaceRequest(SalesDocument $invoice, array $request): void
     {
         DB::transaction(function () use ($invoice, $request): void {
-            $current = SalesDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+            $current = SalesDocument::ofAnyType()->lockForUpdate()->findOrFail($invoice->id);
             // A check may have found out meanwhile that it is cancelled.
             if ($current->status === DocumentStatus::Valid) {
                 $current->forceFill($request)->save();

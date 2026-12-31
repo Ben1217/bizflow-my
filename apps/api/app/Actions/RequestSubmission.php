@@ -7,6 +7,7 @@ use App\Enums\SubmissionStatus;
 use App\Jobs\SubmitInvoice;
 use App\Models\AuditLog;
 use App\Models\MyInvoisConnection;
+use App\Models\Note;
 use App\Models\SalesDocument;
 use App\Models\User;
 use App\MyInvois\CannotSendException;
@@ -15,7 +16,8 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Sends an invoice when the user asks for it, because it was rejected or the app has not sent it by itself.
+ * Sends an invoice, credit note or debit note when the user asks for it, because the app has not sent it by itself. An
+ * invoice can also be sent again after it was rejected.
  */
 class RequestSubmission
 {
@@ -26,12 +28,15 @@ class RequestSubmission
     public function handle(SalesDocument $document, User $user): SalesDocument
     {
         $invoice = DB::transaction(function () use ($document, $user): SalesDocument {
-            $invoice = SalesDocument::query()->lockForUpdate()->findOrFail($document->id);
+            $invoice = $document->lockAgain();
             if ($invoice->status === DocumentStatus::Draft) {
                 throw CannotSendException::draft();
             }
             if ($invoice->status === DocumentStatus::Cancelled) {
-                throw CannotSendException::cancelled();
+                throw CannotSendException::cancelled($invoice->type);
+            }
+            if ($invoice instanceof Note) {
+                $this->refuseHopelessNote($invoice);
             }
             if ($invoice->status->isWithLhdn()) {
                 return $invoice;
@@ -43,13 +48,26 @@ class RequestSubmission
             // The app tries for another day.
             $invoice->forceFill(['status' => DocumentStatus::Queued, 'queued_at' => now(), 'resumed_at' => null])->save();
             $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['problem' => null]);
-            AuditLog::ofInvoice('send_requested', $invoice, $user);
+            AuditLog::ofDocument('send_requested', $invoice, $user);
             DB::afterCommit(fn () => $this->queue($invoice));
 
             return $invoice;
         });
 
-        return $invoice->load(SalesDocument::SHOWN_RELATIONS);
+        return $invoice->load($invoice::SHOWN_RELATIONS);
+    }
+
+    /**
+     * LHDN would refuse it, or did so already. Then a new note takes its place.
+     */
+    private function refuseHopelessNote(Note $note): void
+    {
+        if ($note->status->canBeCorrected()) {
+            throw CannotSendException::refusedNote($note->type);
+        }
+        if ($note->invoice?->status === DocumentStatus::Cancelled) {
+            throw CannotSendException::invoiceCancelled($note->type, (string) $note->invoice->number);
+        }
     }
 
     /**
@@ -65,7 +83,7 @@ class RequestSubmission
             // A try that was planned before would keep the watchdog waiting for it.
             $invoice->submissions()->where('status', SubmissionStatus::Pending)->update(['retry_at' => null]);
 
-            throw RedisUnavailableException::notSent();
+            throw RedisUnavailableException::notSent($invoice->type);
         }
     }
 }

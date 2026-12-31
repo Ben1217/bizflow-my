@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
  * The length matches the cancel_reason column.
  */
 #[FailOnUnknownFields]
-class CancelCreditNoteRequest extends FormRequest
+class CancelNoteRequest extends FormRequest
 {
     /**
      * @return array<string, list<string>>

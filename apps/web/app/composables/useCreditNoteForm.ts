@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js'
 import type { CreditLeft, Invoice } from './useInvoiceForm'
+import type { NotePreview, ReviewedNote } from './useNote'
 
 export interface CreditLine {
   // On the invoice, starting at 1.
@@ -19,16 +20,7 @@ interface CreditLineInput {
   amount?: string
 }
 
-export interface CreditNotePreview extends Omit<InvoiceAmounts, 'lines'> {
-  lines: { line: number, taxable: string, tax: string, total: string }[]
-}
-
-/** A checked credit note, which the user still has to confirm. */
-export interface ReviewedCreditNote {
-  reason: string
-  input: CreditLineInput[]
-  preview: CreditNotePreview
-}
+export type ReviewedCreditNote = ReviewedNote<CreditLineInput>
 
 const PLAIN_NUMBER = /^\d+(\.\d+)?$/
 
@@ -101,7 +93,7 @@ export function useCreditNoteForm(invoice: Invoice) {
       return null
     }
     const sent = { reason: reason.value, input: input.value }
-    const response = await request<{ data: CreditNotePreview }>(
+    const response = await request<{ data: NotePreview }>(
       `${url}/credit-notes/preview`, 'POST', { lines: sent.input }, { action: 'issued' },
     )
     return response?.body ? { ...sent, preview: response.body.data } : null

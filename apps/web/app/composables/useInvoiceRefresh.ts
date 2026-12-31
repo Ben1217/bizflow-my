@@ -1,4 +1,5 @@
 import type { Invoice } from './useInvoiceForm'
+import type { DocumentNoun, Note } from './useNote'
 
 const FAST_MS = 5_000
 const SLOW_MS = 30_000
@@ -10,13 +11,18 @@ const TIMEOUT_MS = 15_000
 const FINAL_ERRORS = [401, 403, 404]
 
 /**
- * Reads an invoice again and again while it waits for LHDN, and only from our own server. It stops when there is a
+ * Reads an invoice or note again and again while it waits for LHDN, and only from our own server. It stops when there is a
  * result, the user is needed, the tab is hidden or the page is left.
  *
  * @param invoice what the page shows now
  * @param show replaces it with a newer one
+ * @param noun what kind of document it is
  */
-export function useInvoiceRefresh(invoice: Ref<Invoice | undefined>, show: (invoice: Invoice) => void) {
+export function useInvoiceRefresh<AnyDocument extends Invoice | Note>(
+  invoice: Readonly<Ref<AnyDocument | undefined>>,
+  show: (invoice: AnyDocument) => void,
+  noun: DocumentNoun = 'invoice',
+) {
   const paths = useCompanyPaths()
   const isWaiting = computed(() => {
     const { status, lhdn } = invoice.value ?? {}
@@ -43,7 +49,7 @@ export function useInvoiceRefresh(invoice: Ref<Invoice | undefined>, show: (invo
     }
     isAsking = true
     try {
-      const { data } = await $fetch<{ data: Invoice }>(`${paths.api}/invoices/${encodeURIComponent(asked.id)}`, {
+      const { data } = await $fetch<{ data: AnyDocument }>(`${paths.api}/${documentFolder(noun)}/${encodeURIComponent(asked.id)}`, {
         timeout: TIMEOUT_MS,
         retry: false,
       })
@@ -88,5 +94,5 @@ export function useInvoiceRefresh(invoice: Ref<Invoice | undefined>, show: (invo
     document.removeEventListener('visibilitychange', onVisibilityChange)
   })
 
-  return { startFast }
+  return { isWaiting, startFast }
 }

@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Actions\CancelInvoice;
+use App\Actions\CancelDocument;
 use App\Actions\IssueInvoice;
 use App\Actions\RequestSubmission;
 use App\Actions\RequestValidation;
@@ -45,7 +45,7 @@ class InvoiceController extends Controller
         return InvoiceListResource::collection(
             SalesDocument::query()
                 ->with(['customer', 'submissions'])
-                ->withPaidAndCredited()
+                ->withBalanceSums()
                 ->when($request->filled('status'), fn (CompanyBuilder $query) => $request->input('status') === self::NEEDS_ATTENTION
                     ? $query->tap(WaitingInvoices::needingAttention(...))
                     : $query->where('status', $request->input('status')))
@@ -119,12 +119,12 @@ class InvoiceController extends Controller
     }
 
     #[Authorize('cancel', 'invoice')]
-    public function cancel(CancelInvoiceRequest $request, Company $company, SalesDocument $invoice, CancelInvoice $cancelInvoice): InvoiceResource
+    public function cancel(CancelInvoiceRequest $request, Company $company, SalesDocument $invoice, CancelDocument $cancelDocument): InvoiceResource
     {
         /** @var User $user */
         $user = $request->user();
 
-        return new InvoiceResource($cancelInvoice->handle($invoice, $request->validated('reason'), $user));
+        return new InvoiceResource($cancelDocument->handle($invoice, $request->validated('reason'), $user));
     }
 
     #[Authorize('delete', 'invoice')]

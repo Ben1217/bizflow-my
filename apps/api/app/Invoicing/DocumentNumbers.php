@@ -39,10 +39,11 @@ class DocumentNumbers
         $prefixes = [
             DocumentType::Invoice->value => $this->configured('number_prefix', 'INVOICE_NUMBER_PREFIX'),
             DocumentType::CreditNote->value => $this->configured('credit_note_number_prefix', 'CREDIT_NOTE_NUMBER_PREFIX'),
+            DocumentType::DebitNote->value => $this->configured('debit_note_number_prefix', 'DEBIT_NOTE_NUMBER_PREFIX'),
         ];
         // The database ignores capitals when it compares numbers.
         if (count(array_unique(array_map(strtolower(...), $prefixes))) !== count($prefixes)) {
-            throw new LogicException('INVOICE_NUMBER_PREFIX and CREDIT_NOTE_NUMBER_PREFIX must differ.');
+            throw new LogicException('INVOICE_NUMBER_PREFIX, CREDIT_NOTE_NUMBER_PREFIX and DEBIT_NOTE_NUMBER_PREFIX must differ.');
         }
 
         return $prefixes[$type->value];

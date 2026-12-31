@@ -25,6 +25,7 @@ const NOTES_AT_ONCE = 8;
 beforeEach(function () {
     config(['auth.guards.web.driver' => DevelopmentActor::DRIVER]);
     $this->company = Company::factory()->create(COMPANY_DETAILS);
+    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
     $user = User::factory()->create(['email' => DevelopmentActor::EMAIL]);
     $user->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
     $product = productIn($this->company, ['track_stock' => true]);
@@ -49,6 +50,8 @@ beforeEach(function () {
         'limit 1 for update',
         $requests,
         $inOrder,
+        // An unreachable server, so the notes stay queued.
+        env: ['MYINVOIS_IDENTITY_URL' => 'http://127.0.0.1:9', 'MYINVOIS_API_URL' => 'http://127.0.0.1:9'],
     );
     $this->active = fn () => DB::table('sales_documents')->where('type', 'credit_note')->where('status', '!=', 'cancelled');
     $this->stock = fn (): string => DB::table('stock_levels')->value('quantity');
@@ -82,6 +85,7 @@ test('the same note many times at once is made once', function () {
 
 test('cancelling a note many times at once takes its stock back once', function () {
     [$created] = ($this->send)([($this->credit)('2', 'key-1')]);
+    letLhdnRefuse($created['body']['data']['id']);
     $cancel = ($this->post)("credit-notes/{$created['body']['data']['id']}/cancel", ['reason' => 'Mistake']);
 
     $answers = ($this->send)(array_fill(0, NOTES_AT_ONCE, $cancel));
@@ -107,18 +111,11 @@ test('a payment and a note at once never leave more paid than the balance allowe
 })->with(['payment first' => true, 'note first' => false]);
 
 test('an invoice is never both credited and cancelled', function (bool $cancelsFirst) {
-    // An unreachable server: a request that LHDN never got is taken back, so only the order at the lock matters here.
-    currentCompany()->runFor($this->company, fn () => MyInvoisConnection::factory()->create());
+    // A request that LHDN never got is taken back, so only the order at the lock matters here.
     $cancel = ($this->post)("invoices/{$this->invoice->id}/cancel", ['reason' => 'Wrong buyer']);
     $credit = ($this->credit)('1', 'key-1');
 
-    $answers = SimultaneousRequests::send(
-        fn () => DB::table('sales_documents')->where('id', $this->invoice->id)->lockForUpdate()->first(),
-        'limit 1 for update',
-        $cancelsFirst ? [$cancel, $credit] : [$credit, $cancel],
-        inOrder: true,
-        env: ['MYINVOIS_IDENTITY_URL' => 'http://127.0.0.1:9', 'MYINVOIS_API_URL' => 'http://127.0.0.1:9'],
-    );
+    $answers = ($this->send)($cancelsFirst ? [$cancel, $credit] : [$credit, $cancel], inOrder: true);
 
     [$cancelled, $credited] = $cancelsFirst ? $answers : array_reverse($answers);
     // 502: the cancelling got past the lock and to LHDN. 409: the other one was there first.
