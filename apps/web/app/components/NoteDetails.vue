@@ -24,6 +24,9 @@ const pdfUrl = computed(() => `${paths.api}/${documentFolder(noun)}/${encodeURIC
 const pdfHint = computed(() => qrCodeHint(noun, note.status, note.lhdn))
 const newNoteUrl = computed(() => ({ path: `${paths.page}/${documentFolder(noun)}/new`, query: { invoice: note.invoice.id } }))
 
+// Makes up for a note that can no longer be cancelled.
+const otherNoun = computed(() => noun === 'credit note' ? 'debit note' : 'credit note')
+
 const explanation = computed(() => {
   switch (note.status) {
     case 'not_sent':
@@ -37,8 +40,7 @@ const explanation = computed(() => {
       return `This ${noun} cannot be cancelled now, because LHDN may be receiving or checking it.`
   }
   if (note.is_too_late_to_cancel) {
-    const other = noun === 'credit note' ? 'debit note' : 'credit note'
-    return `LHDN allowed cancelling this ${noun} until ${formatDateTime(note.cancellable_until ?? '')}. Now the invoice needs a ${other} instead.`
+    return `LHDN allowed cancelling this ${noun} until ${formatDateTime(note.cancellable_until ?? '')}. Now the invoice needs a ${otherNoun.value} instead.`
   }
   return note.cancellable_until
     ? `LHDN allows cancelling this ${noun} until ${formatDateTime(note.cancellable_until)}.`
@@ -230,11 +232,18 @@ async function onCancelled(changed: AnyNote) {
       </p>
     </template>
     <template v-else>
-      <p v-if="note.cancel_requested_at">
-        The app asked LHDN on {{ formatDateTime(note.cancel_requested_at) }} to cancel this {{ noun }}, but got no clear
-        answer. It may be cancelled there. Use “Check with LHDN” in a few minutes to find out.
+      <UnclearCancellation
+        v-if="note.cancel_requested_at"
+        subject="note"
+        :requested-at="note.cancel_requested_at"
+        :until="note.cancellable_until"
+        :is-too-late="note.is_too_late_to_cancel"
+        :remedy="`the invoice needs a ${otherNoun}`"
+      />
+      <!-- Not after the deadline of an unclear cancellation, because the note may be cancelled and then nothing is needed. -->
+      <p v-if="!note.cancel_requested_at || !note.is_too_late_to_cancel">
+        {{ explanation }}
       </p>
-      <p>{{ explanation }}</p>
       <button
         v-if="canCancel"
         type="button"
