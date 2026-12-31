@@ -162,7 +162,7 @@ test('suggests unit codes, and leaves room to type a name instead of a code', as
   expect(page.find('datalist').exists()).toBe(false)
 
   await unit.trigger('focusin')
-  await vi.waitFor(() => expect(page.get('datalist option[value="KGM"]').text()).toBe('kilogram'), { timeout: 5000 })
+  await vi.waitFor(() => expect(page.get('datalist option[value="KGM"]').text()).toBe('kilogram'))
   expect(unit.attributes('list')).toBe(page.get('datalist').attributes('id'))
   expect(unit.attributes('maxlength')).toBeUndefined()
 })
