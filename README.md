@@ -142,7 +142,7 @@ These client IDs show what can go wrong with a valid invoice:
 | `cancel-refused` | A credit or debit note refers to this invoice |
 | `cancel-lost-answer` | Cancels it, but the answer never arrives. The app then looks up the status and finds it cancelled |
 
-## Try a credit note
+## Try credit and debit notes
 
 Issue an invoice with a product from the stock, and wait until its status is Valid.
 
@@ -151,13 +151,23 @@ Issue an invoice with a product from the stock, and wait until its status is Val
    the goods came back.
 3. For another line choose An amount. It is before tax, and it never changes the stock.
 4. Choose Review credit note. Nothing is saved until you choose Issue credit note. The note gets its own number, such as
-   `CN-000001`, and the status "Issued, not sent to LHDN".
+   `CN-000001`, and the app sends it to LHDN. After a few seconds its status is Valid.
 5. Go back to the invoice. Its balance is lower, or it shows Refund due when more was already paid.
 6. Open the note and choose Cancel credit note. The balance, the stock and what is left to credit go back. When its goods were
    sold again, it is refused until there is enough stock, unless the company allows negative stock.
+7. Choose Download PDF on the page of the note. It shows the number of the invoice, the reason and LHDN's QR code, and it says
+   CANCELLED once the note is cancelled.
 
-Invoices and credit notes must have different numbers, so the app refuses the same text for `INVOICE_NUMBER_PREFIX` and
-`CREDIT_NOTE_NUMBER_PREFIX`.
+A debit note works the same way under Debit notes, but it raises what the customer owes. It only has amounts, and it never
+changes the stock.
+
+- An invoice cannot be cancelled while it has a credit or debit note that is not cancelled. The page names them.
+- A credit note by quantity uses the price with the debit notes added. Such a debit note cannot be cancelled before that credit note.
+- With the client ID `reject-all` or `invalid-all` LHDN's stand-in refuses the note. It still counts until you cancel it. The page
+  of the note and the page of the invoice say so. Change the client ID back, cancel the note, and issue a new one.
+
+Invoices, credit notes and debit notes must have different numbers, so the app refuses the same text for two of
+`INVOICE_NUMBER_PREFIX`, `CREDIT_NOTE_NUMBER_PREFIX` and `DEBIT_NOTE_NUMBER_PREFIX`.
 
 ## Try correcting an invoice
 
@@ -236,7 +246,12 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
   invoice that was cancelled on LHDN's website is cancelled in the app at the next check, which the user starts with a button
 - Credit notes for a valid invoice, by quantity or by amount, with the tax of the original line. No line can be credited for more
   than it was, also when two people do it at the same moment. They lower the balance, show when a refund is due, and return
-  goods to the stock only when the user says that they came back. They can be cancelled, and are not sent to LHDN yet
+  goods to the stock only when the user says that they came back
+- Debit notes for a valid invoice, which raise the balance by an amount for a line, with the tax of that line
+- Both kinds of note are sent to LHDN by themselves, checked, and cancelled there within 72 hours, with the same code as
+  invoices. When LHDN refuses one, it counts until the user cancels it, and the pages of the note and the invoice say so. This
+  was only tested with the fake server, not in LHDN's sandbox
+- A PDF of each credit and debit note, with the number of its invoice, the reason, and LHDN's QR code once it is valid
 - An email to the person who issued an invoice, or last corrected it, when LHDN finds it invalid or rejects it, when it requires
   reconciliation, and when the app stops trying: after a day, after a refused login or after a mistake in the app. It has the
   number, the status and a link, and no details of the customer or the company. There is one for each attempt and result.
@@ -245,5 +260,5 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
 - Each company sees only its own data
 
-Not built yet: looking up a TIN, cancelling an invoice before LHDN has a result, debit notes, sending credit notes to LHDN,
-a dashboard, a screen for the audit log, and login with roles.
+Not built yet: looking up a TIN, cancelling an invoice or note before LHDN has a result, a dashboard,
+a screen for the audit log, and login with roles.
