@@ -10,6 +10,7 @@ use App\MyInvois\CannotCheckTinException;
 use App\MyInvois\GeneralTin;
 use App\MyInvois\LoginRefusedException;
 use App\MyInvois\MyInvoisUnavailableException;
+use App\MyInvois\RedisUnavailableException;
 use App\MyInvois\TaxpayerService;
 use App\MyInvois\TinAdvice;
 use App\MyInvois\TinAnswer;
@@ -17,6 +18,7 @@ use App\MyInvois\TinCheckLimit;
 use App\MyInvois\TooManyChecksException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use RedisException;
 
 /**
  * Asks LHDN whether the TIN of a customer belongs to its ID. Only a clear answer changes the status.
@@ -44,6 +46,7 @@ class CheckTin
      * @return Customer as it is now, which may have other details than before
      *
      * @throws CannotCheckTinException
+     * @throws RedisUnavailableException
      * @throws ValidationException
      */
     public function handle(Customer $customer): Customer
@@ -90,6 +93,11 @@ class CheckTin
             throw CannotCheckTinException::unavailable();
         } catch (TooManyChecksException $exception) {
             throw CannotCheckTinException::tooMany($exception->retryAfter);
+        } catch (RedisException $exception) {
+            // It has the login token and the limit, and without the limit LHDN must not be asked.
+            report($exception);
+
+            throw RedisUnavailableException::tinNotChecked();
         }
     }
 

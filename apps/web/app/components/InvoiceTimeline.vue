@@ -17,6 +17,8 @@ function textOf(event: InvoiceEvent) {
       return 'Corrected'
     case 'cancel_requested':
       return 'Asked to cancel'
+    case 'cancel_not_sent':
+      return 'Not sent: the app could not ask LHDN'
     case 'payment_recorded':
       return `Payment of RM ${formatMoney(event.amount ?? '')} recorded`
     case 'payment_voided':

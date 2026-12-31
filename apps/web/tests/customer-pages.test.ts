@@ -365,6 +365,7 @@ test.each([
   [422, { message: 'Wrong.', errors: { tin: ['The TIN or the ID is written in a wrong way.'] } }, 'written in a wrong way'],
   [429, { message: 'Too many TIN checks.' }, 'Too many attempts'],
   [409, { message: 'Connect this company to MyInvois first.' }, 'Connect this company'],
+  [503, { message: 'The app cannot ask LHDN about the TIN right now.' }, 'cannot ask LHDN about the TIN right now'],
   [500, { message: 'Server Error' }, 'The TIN could not be checked'],
 ])('keeps the old result when a check fails with %s', async (status, body, message) => {
   handlers.show.mockReturnValue({ data: valid })

@@ -106,7 +106,7 @@ export interface CreditLeft {
 /** What happened to an issued invoice. */
 export interface InvoiceEvent {
   type: 'issued' | 'sent' | 'send_requested' | 'submitted' | 'valid' | 'invalid' | 'rejected' | 'needs_reconciliation'
-    | 'corrected' | 'cancel_requested' | 'cancelled' | 'payment_recorded' | 'payment_voided'
+    | 'corrected' | 'cancel_requested' | 'cancel_not_sent' | 'cancelled' | 'payment_recorded' | 'payment_voided'
   at: string
   // The name of the person, or empty when the app did it.
   by: string | null

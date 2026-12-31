@@ -81,11 +81,18 @@ async function onCancelled(changed: Invoice) {
       </p>
     </template>
     <template v-else>
-      <p v-if="cancellation.requested_at">
-        The app asked LHDN on {{ formatDateTime(cancellation.requested_at) }} to cancel this invoice, but got no clear
-        answer. It may be cancelled there. Use “Check with LHDN” in a few minutes to find out.
+      <UnclearCancellation
+        v-if="cancellation.requested_at"
+        subject="invoice"
+        :requested-at="cancellation.requested_at"
+        :until="cancellation.until"
+        :is-too-late="cancellation.is_too_late"
+        remedy="it needs a credit note"
+      />
+      <!-- Not after the deadline of an unclear cancellation, because the invoice may be cancelled and then needs nothing. -->
+      <p v-if="!cancellation.requested_at || !cancellation.is_too_late">
+        {{ explanation }}
       </p>
-      <p>{{ explanation }}</p>
       <button
         v-if="canCancel"
         type="button"

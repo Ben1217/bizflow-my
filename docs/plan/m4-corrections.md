@@ -5,8 +5,9 @@ The official plan, from 28 December 2026. It replaces earlier plans where they d
 Most of M3 works, and an invoice from the app became valid in LHDN's sandbox. A few planned parts are missing. They come first, and
 then credit and debit notes.
 
-**Change to the plan: no real sandbox for now.** Until LHDN has answered about test identities, nothing is sent to LHDN. The fake
-server is used instead, and the open sandbox tests are marked "waiting for LHDN".
+**Change to the plan: no real sandbox for now.** LHDN replied on 29 December 2026 and allows the sandbox tests, but they are on hold:
+nothing is sent to the sandbox until the owner allows it again. The fake server is used instead, and the open sandbox tests are marked
+"on hold" in [tests.md](tests.md).
 
 | Evening | What is built | What it shows at the end |
 |---|---|---|
@@ -16,6 +17,7 @@ server is used instead, and the open sandbox tests are marked "waiting for LHDN"
 | 25 | Correct an invalid invoice | Invalid becomes valid with the same number |
 | 26 | Credit notes in the app | A partial credit with correct stock |
 | 27 | Debit notes, and sending both to LHDN | A valid credit note |
+| Before 28 | Check an unclear cancellation automatically | The app finds out by itself what LHDN did |
 | 28 | Buyer rejections and sandbox tests | M4 finished |
 
 ## What is missing from M3
@@ -101,7 +103,7 @@ Goal: the user sees what happened without pressing a button.
 - [x] When Redis is down, "Send to LHDN" answers with an error. Show a clear message instead, and let the user try again.
 - [x] When Redis is down, issuing an invoice still answers within about 2 seconds. On 29 December 2026 it took 10.6 seconds.
 - [x] Make the scheduler's container log show its runs, the watchdog included. It has shown none since 27 December 2026.
-- [ ] Small fix of its own: while Redis is down, cancelling a valid invoice and checking a TIN probably still answer with an
+- [x] Small fix of its own: while Redis is down, cancelling a valid invoice and checking a TIN probably still answer with an
   error 500. Reproduce it first, and then show a clear message, as sending does.
 - [x] When LHDN answers 429 to a status check, the wait must not count as a try. Now a few of them make the next check wait up to
   an hour. Part B of Evening 23 fixed the same for sending.
@@ -162,6 +164,22 @@ Goal: LHDN accepts both kinds of note.
 **Done when:** a credit note becomes valid in the sandbox (SB-11), and cancelling its invoice is refused (SB-10). Both sandbox tests
 stay open: no sandbox submissions until the owner allows them again. Until then the fake server stands in for LHDN.
 
+## Small task before Evening 28: check an unclear cancellation automatically
+
+Goal: the 72 hours never run out unnoticed because LHDN gave no clear answer. **Do not start before the owner says yes.**
+
+Today the app looks once, right after the unclear answer. After that, only the user can find out with "Check with LHDN".
+
+- [ ] Let the scheduler check invoices, credit notes and debit notes with an unclear cancellation, from 2 minutes after the request.
+- [ ] Reuse `SettleCancellation`, which only reads at LHDN. Never send the cancellation again automatically.
+- [ ] When LHDN cancelled it, finish the cancellation in the app. When it is still valid, clear the request and tell the user to cancel
+  it again before the deadline.
+- [ ] Wait longer between checks when LHDN or Redis is down, and stay within the limits of LHDN.
+- [ ] Change the text on the invoice and note pages, which now says that the app does not check by itself.
+- [ ] Test it with the fake server: cancelled, still valid, no answer, and two checks at the same moment.
+
+**Done when:** a cancellation whose answer was lost is settled without a click.
+
 ## Evening 28: buyer rejections and sandbox tests
 
 Goal: finish M4 with recorded facts.
@@ -183,6 +201,12 @@ Goal: finish M4 with recorded facts.
 - The backend tests simulate LHDN's answers instead of calling the fake server.
 - T-15 repeats the request after a minute, and not at once.
 - T-30 is checked by two tests.
+
+## Known flaky test
+
+- `suggests unit codes, and leaves room to type a name instead of a code`, in `apps/web/tests/product-pages.test.ts`. On 31 December
+  2026 it failed once while the backend tests, the web tests and a build all ran at the same time on one computer. It passed when the
+  web tests ran again without that load. Not fixed yet. If it fails, run the web tests again on their own.
 
 ## What not to build yet
 
