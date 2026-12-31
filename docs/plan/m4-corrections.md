@@ -17,6 +17,7 @@ nothing is sent to the sandbox until the owner allows it again. The fake server 
 | 25 | Correct an invalid invoice | Invalid becomes valid with the same number |
 | 26 | Credit notes in the app | A partial credit with correct stock |
 | 27 | Debit notes, and sending both to LHDN | A valid credit note |
+| Before 28 | Check an unclear cancellation automatically | The app finds out by itself what LHDN did |
 | 28 | Buyer rejections and sandbox tests | M4 finished |
 
 ## What is missing from M3
@@ -162,6 +163,22 @@ Goal: LHDN accepts both kinds of note.
 
 **Done when:** a credit note becomes valid in the sandbox (SB-11), and cancelling its invoice is refused (SB-10). Both sandbox tests
 stay open: no sandbox submissions until the owner allows them again. Until then the fake server stands in for LHDN.
+
+## Small task before Evening 28: check an unclear cancellation automatically
+
+Goal: the 72 hours never run out unnoticed because LHDN gave no clear answer. **Do not start before the owner says yes.**
+
+Today the app looks once, right after the unclear answer. After that, only the user can find out with "Check with LHDN".
+
+- [ ] Let the scheduler check invoices, credit notes and debit notes with an unclear cancellation, from 2 minutes after the request.
+- [ ] Reuse `SettleCancellation`, which only reads at LHDN. Never send the cancellation again automatically.
+- [ ] When LHDN cancelled it, finish the cancellation in the app. When it is still valid, clear the request and tell the user to cancel
+  it again before the deadline.
+- [ ] Wait longer between checks when LHDN or Redis is down, and stay within the limits of LHDN.
+- [ ] Change the text on the invoice and note pages, which now says that the app does not check by itself.
+- [ ] Test it with the fake server: cancelled, still valid, no answer, and two checks at the same moment.
+
+**Done when:** a cancellation whose answer was lost is settled without a click.
 
 ## Evening 28: buyer rejections and sandbox tests
 
