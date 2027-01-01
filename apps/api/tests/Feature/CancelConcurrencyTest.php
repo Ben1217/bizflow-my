@@ -4,6 +4,7 @@ use App\Actions\ChangeStock;
 use App\Auth\DevelopmentActor;
 use App\Enums\CompanyRole;
 use App\Enums\StockReason;
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\MyInvoisConnection;
 use App\Models\User;
@@ -50,6 +51,7 @@ beforeEach(function () {
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
+    $this->address = $address;
     $this->server = Process::env(['LOGIN_LOG' => $this->log, 'PHP_CLI_SERVER_WORKERS' => '4'])
         ->start([PHP_BINARY, '-S', $address, base_path('tests/Support/identity-server.php')]);
 
@@ -63,6 +65,16 @@ beforeEach(function () {
         $inOrder,
         ['MYINVOIS_TOKEN_STORE' => 'redis', 'MYINVOIS_IDENTITY_URL' => "http://{$address}", 'MYINVOIS_API_URL' => "http://{$address}"],
     );
+    // LHDN gave no clear answer to a request of five minutes ago.
+    $this->loseAnswer = function (): void {
+        $this->travel(-5)->minutes();
+        $this->invoice->forceFill(['cancel_requested_at' => now(), 'cancel_reason' => 'Wrong buyer'])->save();
+        // Somebody else asked, because whoever checks by hand gets no email.
+        $requester = User::factory()->create();
+        $requester->companies()->attach($this->company, ['role' => CompanyRole::Owner]);
+        AuditLog::ofDocument('cancel_requested', $this->invoice, $requester);
+        $this->travelBack();
+    };
     $this->calls = fn (string $call): int => substr_count((string) file_get_contents($this->log), "{$call}\n");
     $this->status = fn (): string => DB::table('sales_documents')->where('id', $this->invoice->id)->value('status');
     $this->assertStockReturnedOnce = fn () => expect(DB::table('stock_levels')->value('quantity'))->toBe('10.0000')
@@ -127,3 +139,45 @@ test('a rejected invoice is never both cancelled and sent again', function (bool
         ->and(($this->status)() === 'cancelled')->toBe($cancelled['status'] === 200)
         ->and(($this->calls)('submit'))->toBe($sent['status'] === 200 ? 1 : 0);
 })->with(['cancel first' => true, 'send first' => false]);
+
+test('runs of the automatic check at the same moment ask LHDN once, and return the stock once', function () {
+    ($this->makeInvoice)('CANCELLED1');
+    ($this->loseAnswer)();
+    $lhdn = "http://{$this->address}";
+
+    $runs = DB::transaction(function () use ($lhdn): array {
+        DB::table('sales_documents')->where('id', $this->invoice->id)->lockForUpdate()->first();
+        $runs = array_map(fn () => Process::path(base_path())->timeout(60)->env([
+            'APP_ENV' => 'testing', 'DB_DATABASE' => SimultaneousRequests::DATABASE, 'QUEUE_CONNECTION' => 'sync', 'MYINVOIS_TOKEN_STORE' => 'redis',
+            'MYINVOIS_IDENTITY_URL' => $lhdn, 'MYINVOIS_API_URL' => $lhdn,
+        ])->start([PHP_BINARY, 'artisan', 'myinvois:check-cancellations']), range(1, 4));
+
+        // All of them have found the invoice, and wait for it.
+        $isWaiting = fn (object $connection): bool => str_contains((string) $connection->Info, 'for update');
+        $deadline = microtime(true) + 30;
+        while (collect(DB::select('SHOW FULL PROCESSLIST'))->filter($isWaiting)->count() < 4 && microtime(true) < $deadline) {
+            usleep(20_000);
+        }
+        expect(microtime(true))->toBeLessThan($deadline);
+
+        return $runs;
+    });
+
+    foreach ($runs as $run) {
+        expect($run->wait()->successful())->toBeTrue();
+    }
+    expect(($this->status)())->toBe('cancelled')->and(($this->calls)('check'))->toBe(1)->and(($this->calls)('cancel'))->toBe(0);
+    ($this->assertStockReturnedOnce)();
+});
+
+test('checks at the same moment that find it still valid leave one line and one email', function () {
+    ($this->makeInvoice)();
+    ($this->loseAnswer)();
+
+    $answers = ($this->send)(array_fill(0, CANCELS_AT_ONCE, ($this->post)('check')));
+
+    expect(statuses($answers))->toBe([200 => CANCELS_AT_ONCE])
+        ->and(DB::table('audit_logs')->where('action', 'not_cancelled')->count())->toBe(1)
+        ->and(DB::table('invoice_notifications')->pluck('result')->all())->toBe(['not_cancelled'])
+        ->and(DB::table('sales_documents')->where('id', $this->invoice->id)->value('cancel_requested_at'))->toBeNull();
+});

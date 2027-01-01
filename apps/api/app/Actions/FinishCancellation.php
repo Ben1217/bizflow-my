@@ -22,15 +22,19 @@ class FinishCancellation
     // MySQL cancels one of two transactions that wait for each other, and trying again is then enough.
     private const ATTEMPTS = 3;
 
-    public function __construct(private readonly InvoiceStock $invoiceStock) {}
+    public function __construct(
+        private readonly InvoiceStock $invoiceStock,
+        private readonly NotifyIssuer $notifyIssuer,
+    ) {}
 
     /**
      * @param  string|null  $reason  null when nobody told it
      * @param  User|null  $user  none when the app found out by itself
+     * @param  User|null  $viewer  who made the app look, when that was a person
      */
-    public function handle(SalesDocument $document, ?string $reason, CarbonInterface $cancelledAt, ?User $user): void
+    public function handle(SalesDocument $document, ?string $reason, CarbonInterface $cancelledAt, ?User $user, ?User $viewer = null): void
     {
-        DB::transaction(function () use ($document, $reason, $cancelledAt, $user): void {
+        DB::transaction(function () use ($document, $reason, $cancelledAt, $user, $viewer): void {
             $invoice = $document->lockAgain();
             if ($invoice->status === DocumentStatus::Cancelled) {
                 return;
@@ -52,6 +56,7 @@ class FinishCancellation
             $invoice->submissions()->update(['problem' => null, 'retry_at' => null]);
             $this->undoStock($invoice, $isCertain, $user);
             AuditLog::ofDocument(DocumentStatus::Cancelled->value, $invoice, $user, ['was_requested' => $wasRequested]);
+            $this->notifyIssuer->thatItIsCancelled($invoice->id, $user ?? $viewer);
         }, self::ATTEMPTS);
     }
 

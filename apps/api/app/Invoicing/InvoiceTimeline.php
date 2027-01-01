@@ -5,6 +5,7 @@ namespace App\Invoicing;
 use App\Enums\DocumentStatus;
 use App\Models\AuditLog;
 use App\Models\SalesDocument;
+use App\MyInvois\UnclearCancellations;
 use App\Tenancy\CompanyBuilder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
@@ -23,9 +24,12 @@ class InvoiceTimeline
 
     private const CANCELLED = 'cancelled';
 
+    // What came before it was cancelled, and no longer matters then.
+    private const CANCEL_ATTEMPTS = [self::CANCEL_REQUESTED, self::CANCEL_NOT_SENT, CancelOutcome::NOT_CANCELLED, UnclearCancellations::STOPPED];
+
     private const INVOICE_EVENTS = [
         'issued', self::SENT, 'send_requested', 'submitted', 'valid', 'invalid', 'rejected', 'needs_reconciliation',
-        'corrected', self::CANCEL_REQUESTED, self::CANCEL_NOT_SENT, self::CANCELLED,
+        'corrected', ...self::CANCEL_ATTEMPTS, self::CANCELLED,
     ];
 
     private const PAYMENT_EVENTS = ['recorded', 'voided'];
@@ -87,7 +91,7 @@ class InvoiceTimeline
             $cancelled->setRelation('user', $request->user);
         }
 
-        return $events->whereNotIn('action', [self::CANCEL_REQUESTED, self::CANCEL_NOT_SENT]);
+        return $events->whereNotIn('action', self::CANCEL_ATTEMPTS);
     }
 
     /**

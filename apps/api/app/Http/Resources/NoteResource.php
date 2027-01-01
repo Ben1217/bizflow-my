@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Invoicing\CancelOutcome;
 use App\Invoicing\TaxSubtotal;
 use App\Models\MyInvoisConnection;
 use App\Models\Note;
@@ -46,6 +47,7 @@ abstract class NoteResource extends JsonResource
             'cancelled_at' => $this->cancelled_at,
             'cancel_reason' => $this->cancel_reason,
             'cancel_requested_at' => $this->cancel_requested_at,
+            'cancel_outcome' => CancelOutcome::of($this->resource),
             'cancellable_until' => $this->cancellableUntil(),
             'is_too_late_to_cancel' => $this->isTooLateToCancel(),
             'lhdn' => new SubmissionResource($this->resource, MyInvoisConnection::query()->exists()),

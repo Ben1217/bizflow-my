@@ -10,6 +10,8 @@ Artisan::command('inspire', function () {
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
 Schedule::command('myinvois:resume-lost-jobs')->everyFiveMinutes();
+// A check is due 2 minutes after the request at the earliest, and the wait gets longer.
+Schedule::command('myinvois:check-cancellations')->everyMinute();
 Schedule::command('invoices:send-missed-notifications')->everyFiveMinutes();
 
 // Every hour, because a computer that is off at night would miss a daily run.

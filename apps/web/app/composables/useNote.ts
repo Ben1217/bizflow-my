@@ -1,4 +1,4 @@
-import type { Invoice, InvoicePartyDetails, InvoiceSubmission } from './useInvoiceForm'
+import type { CancelOutcome, Invoice, InvoicePartyDetails, InvoiceSubmission } from './useInvoiceForm'
 
 /** What messages call the two kinds of note. */
 export type NoteNoun = 'credit note' | 'debit note'
@@ -29,6 +29,7 @@ export interface Note<Line extends NoteLine = NoteLine> extends Omit<InvoiceAmou
   cancel_reason: string | null
   // Set while LHDN was asked to cancel it and gave no clear answer.
   cancel_requested_at: string | null
+  cancel_outcome: CancelOutcome | null
   // Until when LHDN allows it, only for a valid note.
   cancellable_until: string | null
   is_too_late_to_cancel: boolean

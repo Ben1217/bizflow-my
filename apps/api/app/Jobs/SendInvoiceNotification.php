@@ -54,7 +54,7 @@ class SendInvoiceNotification implements ShouldQueue
         $company = Company::query()->findOrFail($this->companyId);
         $currentCompany->runFor($company, function () use ($company): void {
             $notification = $this->claim();
-            if ($notification?->user?->belongsToCompany($company) === true) {
+            if ($notification?->user?->belongsToCompany($company) === true && $notification->isStillTrue()) {
                 $this->send($notification);
             }
         });
