@@ -5,7 +5,7 @@ namespace App\Auth;
 use App\Models\User;
 
 /**
- * Stands in for a login until M6: with AUTH_DRIVER=dev, every request runs as the seeded Owner.
+ * Stands in for a login: with AUTH_DRIVER=dev, every request runs as the seeded Owner. Most tests use it.
  */
 class DevelopmentActor
 {

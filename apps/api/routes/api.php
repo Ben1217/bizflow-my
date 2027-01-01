@@ -10,8 +10,10 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceCorrectionController;
 use App\Http\Controllers\InvoicePdfController;
 use App\Http\Controllers\MyInvoisConnectionController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\SessionController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\TaxRateController;
@@ -20,7 +22,13 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
 
+// The limits are in AppServiceProvider.
+Route::post('/auth/login', [SessionController::class, 'store'])->middleware('throttle:login');
+Route::post('/auth/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:forgot-password');
+Route::post('/auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1,reset-password');
+
 Route::middleware('auth')->group(function () {
+    Route::post('/auth/logout', [SessionController::class, 'destroy']);
     Route::get('/auth/me', CurrentUserController::class);
 
     // Every route that touches company data belongs in this group.

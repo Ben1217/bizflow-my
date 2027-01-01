@@ -22,12 +22,14 @@ use App\Tenancy\BelongsToCompany;
 use App\Tenancy\CurrentCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Route as RegisteredRoute;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Symfony\Component\Finder\SplFileInfo;
 use Tests\Support\ScopedRecord;
 use Tests\TestCase;
@@ -99,6 +101,31 @@ function apiRoutes(): array
             ])
             ->all())
         ->all();
+}
+
+/**
+ * Sends requests as the app in a browser does. Each call is a fresh request, so only the cookie can keep the user logged in.
+ */
+function asBrowser(?string $session = null): TestCase
+{
+    // Saved in the database as in the real app. The session object would otherwise keep the user from the request before.
+    config(['session.driver' => 'database']);
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    Auth::forgetGuards();
+    $test = test()->withHeader('Referer', config('app.url').'/');
+
+    return $test->withCredentials()->withCookie(config('session.cookie'), $session ?? 'none');
+}
+
+function logIn(string $email, string $password, ?string $session = null): TestResponse
+{
+    return asBrowser($session)->postJson('/api/auth/login', ['email' => $email, 'password' => $password]);
+}
+
+function sessionOf(TestResponse $response): string
+{
+    return (string) $response->getCookie(config('session.cookie'))?->getValue();
 }
 
 function currentCompany(): CurrentCompany

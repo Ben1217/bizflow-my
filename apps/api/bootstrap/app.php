@@ -16,9 +16,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // There is no login page to send guests to until M6, so they get a 401.
+        // The login page belongs to the web app, which opens it when it gets a 401.
         $middleware->redirectGuestsTo(fn () => null);
 
+        // Only the proxy can reach the app. Without its word every visitor has the same address, and shares one login limit.
+        $middleware->trustProxies(at: 'PRIVATE_SUBNETS', headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
+
+        // Gives requests from the web app a session, and checks that no other site sent them.
+        $middleware->statefulApi();
         $middleware->api(prepend: [RejectCrossSiteWrites::class]);
 
         $middleware->alias(['company' => SetCurrentCompany::class]);

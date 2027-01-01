@@ -115,4 +115,8 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    // In microseconds. A refused login or reset takes at least this long, so that the time does not tell whether the account
+    // exists. Checking a password takes about 200 ms with BCRYPT_ROUNDS=12, so Laravel's own 200 ms is too short.
+    'timebox_duration' => 500_000,
+
 ];

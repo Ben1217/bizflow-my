@@ -42,6 +42,11 @@ class CurrentCompany
         }
     }
 
+    public function isSet(): bool
+    {
+        return $this->company !== null;
+    }
+
     /**
      * @throws NoCurrentCompanyException
      */
