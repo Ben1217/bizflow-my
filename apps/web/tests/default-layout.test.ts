@@ -70,6 +70,9 @@ test('links to the pages of the current company', async () => {
   const layout = await mountLayout()
 
   await vi.waitFor(() => expect(layout.get('nav').text()).toContain('Company profile'))
+  expect(layout.findAll('nav a').map(link => link.attributes('href'))).toEqual(
+    expect.arrayContaining(['/companies/01k00000000000000000company', '/health']),
+  )
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/profile')
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/tax-rates')
   expect(layout.get('nav').html()).toContain('/companies/01k00000000000000000company/customers')

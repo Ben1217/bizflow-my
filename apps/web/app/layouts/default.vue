@@ -6,9 +6,9 @@ const menuItems = computed(() => {
   // Until a user can switch companies, the first membership is the current company.
   const company = data.value?.data.companies[0]
   return [
-    { label: 'System health', to: '/' },
     ...(company
       ? [
+          { label: 'Dashboard', to: `/companies/${company.id}` },
           { label: 'Company profile', to: `/companies/${company.id}/profile` },
           { label: 'Invoices', to: `/companies/${company.id}/invoices` },
           { label: 'New invoice', to: `/companies/${company.id}/invoices/new` },
@@ -19,6 +19,7 @@ const menuItems = computed(() => {
           { label: 'MyInvois', to: `/companies/${company.id}/myinvois` },
         ]
       : []),
+    { label: 'System health', to: '/health' },
   ]
 })
 
