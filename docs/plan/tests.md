@@ -39,7 +39,7 @@ The original test list for InvoiceDesk. When a test in the code has the same num
 | T-31 | Watchdog | A `queued` document with no job is dispatched again once | Feature |
 | T-32 | Reconcile | Fake has the document: UUID adopted, no second submission. Fake does not have it: it is sent once more | Feature |
 | T-33 | Auth | The application refuses to start when `APP_ENV` is production and the development login is on | Feature |
-| T-34 | Auth | With real login on, every route except login, register, password reset, invitation accept and health answers 401 without a session (M6) | Feature |
+| T-34 | Auth | With real login on, every route except login, password reset and health answers 401 without a session | Feature |
 
 T-29 has a web test and a PDF test, and was checked by hand in a browser on 29 December 2026. A full E2E test is still open,
 because the project has no browser tests yet.

@@ -37,7 +37,11 @@ No other company is changed, and running it again adds nothing. Issued invoices 
 This company has an invented connection to MyInvois, so its invoices go to the fake server and become valid after a few seconds.
 The command refuses to run when the app points to LHDN's sandbox or production.
 
-There is no login page yet. Every request runs as the demo owner, which only works on a development computer.
+The app asks for a login. The demo owner is `owner@bizflow.test`, with a random password that nobody knows, so set your own
+first: choose "Forgot your password?" on the login page, and open the link in the email at <http://localhost:8025>.
+
+Until other roles exist, every member of a company is an owner, and may do everything in that company. With `AUTH_DRIVER=dev`
+in `apps/api/.env`, every request runs as the demo owner without a login. The app only starts with it on a development computer.
 
 | Address | What it is |
 | --- | --- |
@@ -265,4 +269,4 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
 - Each company sees only its own data
 
 Not built yet: looking up a TIN, cancelling an invoice or note before LHDN has a result, a dashboard,
-a screen for the audit log, and login with roles.
+a screen for the audit log, and roles.
