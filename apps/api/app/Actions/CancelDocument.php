@@ -80,6 +80,8 @@ class CancelDocument
 
         $earlier = $invoice->only(self::REQUEST);
         $invoice->forceFill(['cancel_requested_at' => now(), 'cancel_reason' => $reason])->save();
+        // A check that was planned for an earlier request would come too late for this one.
+        $invoice->submissions()->update(['retry_at' => null]);
         AuditLog::ofDocument('cancel_requested', $invoice, $user);
 
         return $earlier;

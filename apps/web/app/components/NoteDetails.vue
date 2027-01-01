@@ -25,7 +25,8 @@ const pdfHint = computed(() => qrCodeHint(noun, note.status, note.lhdn))
 const newNoteUrl = computed(() => ({ path: `${paths.page}/${documentFolder(noun)}/new`, query: { invoice: note.invoice.id } }))
 
 // Makes up for a note that can no longer be cancelled.
-const otherNoun = computed(() => noun === 'credit note' ? 'debit note' : 'credit note')
+const reversal = computed(() =>
+  `issue a ${noun === 'credit note' ? 'debit note' : 'credit note'} for the same amount against the original invoice, ${note.invoice.number}`)
 
 const explanation = computed(() => {
   switch (note.status) {
@@ -40,7 +41,7 @@ const explanation = computed(() => {
       return `This ${noun} cannot be cancelled now, because LHDN may be receiving or checking it.`
   }
   if (note.is_too_late_to_cancel) {
-    return `LHDN allowed cancelling this ${noun} until ${formatDateTime(note.cancellable_until ?? '')}. Now the invoice needs a ${otherNoun.value} instead.`
+    return `LHDN allowed cancelling this ${noun} until ${formatDateTime(note.cancellable_until ?? '')}. To reverse it, ${reversal.value}.`
   }
   return note.cancellable_until
     ? `LHDN allows cancelling this ${noun} until ${formatDateTime(note.cancellable_until)}.`
@@ -238,8 +239,12 @@ async function onCancelled(changed: AnyNote) {
         :requested-at="note.cancel_requested_at"
         :until="note.cancellable_until"
         :is-too-late="note.is_too_late_to_cancel"
-        :remedy="`the invoice needs a ${otherNoun}`"
+        :remedy="`${reversal}, to reverse it`"
+        :outcome="note.cancel_outcome"
       />
+      <p v-else-if="note.cancel_outcome?.type === 'not_cancelled'">
+        LHDN did not cancel this {{ noun }}. A check on {{ formatDateTime(note.cancel_outcome.at) }} found that it is still valid.
+      </p>
       <!-- Not after the deadline of an unclear cancellation, because the note may be cancelled and then nothing is needed. -->
       <p v-if="!note.cancel_requested_at || !note.is_too_late_to_cancel">
         {{ explanation }}

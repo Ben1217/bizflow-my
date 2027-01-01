@@ -56,6 +56,12 @@ export interface InvoiceCancellation {
   reason: string | null
 }
 
+/** What the app found out about the last request to cancel a valid document: LHDN did not do it, or never answered and the app stopped asking. */
+export interface CancelOutcome {
+  type: 'not_cancelled' | 'cancel_check_stopped'
+  at: string
+}
+
 /** The seller or the buyer, as they were when the invoice was issued. */
 export interface InvoicePartyDetails {
   name: string
@@ -106,7 +112,7 @@ export interface CreditLeft {
 /** What happened to an issued invoice. */
 export interface InvoiceEvent {
   type: 'issued' | 'sent' | 'send_requested' | 'submitted' | 'valid' | 'invalid' | 'rejected' | 'needs_reconciliation'
-    | 'corrected' | 'cancel_requested' | 'cancel_not_sent' | 'cancelled' | 'payment_recorded' | 'payment_voided'
+    | 'corrected' | 'cancel_requested' | 'cancel_not_sent' | 'not_cancelled' | 'cancel_check_stopped' | 'cancelled' | 'payment_recorded' | 'payment_voided'
   at: string
   // The name of the person, or empty when the app did it.
   by: string | null
@@ -151,6 +157,7 @@ export interface Invoice extends InvoiceHeader, Omit<InvoiceAmounts, 'lines'> {
   credit_left?: CreditLeft[]
   lhdn?: InvoiceSubmission
   cancellation?: InvoiceCancellation
+  cancel_outcome?: CancelOutcome | null
   timeline?: InvoiceEvent[]
   lines: InvoiceLineDetails[]
 }

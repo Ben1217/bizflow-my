@@ -68,9 +68,12 @@ class DebitNoteController extends Controller
     }
 
     #[Authorize('send', 'debitNote')]
-    public function check(Company $company, DebitNote $debitNote, RequestValidation $requestValidation): DebitNoteResource
+    public function check(Request $request, Company $company, DebitNote $debitNote, RequestValidation $requestValidation): DebitNoteResource
     {
-        return new DebitNoteResource($requestValidation->handle($debitNote));
+        /** @var User $user */
+        $user = $request->user();
+
+        return new DebitNoteResource($requestValidation->handle($debitNote, $user));
     }
 
     #[Authorize('cancel', 'debitNote')]

@@ -68,9 +68,12 @@ class CreditNoteController extends Controller
     }
 
     #[Authorize('send', 'creditNote')]
-    public function check(Company $company, CreditNote $creditNote, RequestValidation $requestValidation): CreditNoteResource
+    public function check(Request $request, Company $company, CreditNote $creditNote, RequestValidation $requestValidation): CreditNoteResource
     {
-        return new CreditNoteResource($requestValidation->handle($creditNote));
+        /** @var User $user */
+        $user = $request->user();
+
+        return new CreditNoteResource($requestValidation->handle($creditNote, $user));
     }
 
     #[Authorize('cancel', 'creditNote')]

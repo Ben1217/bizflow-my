@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Enums\DocumentStatus;
 use App\Enums\PaymentStatus;
+use App\Invoicing\CancelOutcome;
 use App\Invoicing\InvoiceTimeline;
 use App\Invoicing\LineCredit;
 use App\Invoicing\TaxSubtotal;
@@ -55,6 +56,7 @@ class InvoiceResource extends JsonResource
                 ...$this->noteDetails(),
                 'lhdn' => $this->submission(),
                 'cancellation' => $this->cancellation(),
+                'cancel_outcome' => CancelOutcome::of($this->resource),
                 'timeline' => InvoiceTimeline::of($this->resource),
             ]),
             'created_at' => $this->created_at,

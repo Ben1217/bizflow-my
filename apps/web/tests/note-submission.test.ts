@@ -35,7 +35,7 @@ const noteWith = (kind: Kind, status: string, submission = {}, changes = {}) => 
   id: noteId, number: kinds[kind].number, status, version: 1, reason: 'Damaged', issue_date: '2026-12-27',
   invoice: { id: invoiceId, number: 'INV-000001', status: 'valid' }, customer_name: 'Kedai Maju', seller: party, buyer: party, lines: [],
   tax_subtotals: [], total_excluding_tax: '20.00', total_tax: '1.60', total_including_tax: '21.60', rounding: '0.00', total_payable: '21.60',
-  cancelled_at: null, cancel_reason: null, cancel_requested_at: null, cancellable_until: null, is_too_late_to_cancel: false,
+  cancelled_at: null, cancel_reason: null, cancel_requested_at: null, cancel_outcome: null, cancellable_until: null, is_too_late_to_cancel: false,
   lhdn: { ...lhdn, ...submission }, ...changes,
 })
 const listedNote = (kind: Kind, status: string, changes = {}) => (
@@ -196,7 +196,7 @@ test.each([['credit note', 'debit note'], ['debit note', 'credit note']] as [Kin
     const page = await openNote(kind, noteWith(kind, 'valid', accepted, { cancellable_until: '2026-12-30T02:00:03Z', is_too_late_to_cancel: true }))
 
     expect(textOf(cancellationOf(page))).toContain(`LHDN allowed cancelling this ${kind} until 30 Dec 2026`)
-    expect(textOf(cancellationOf(page))).toContain(`Now the invoice needs a ${other} instead.`)
+    expect(textOf(cancellationOf(page))).toContain(`To reverse it, issue a ${other} for the same amount against the original invoice, INV-000001.`)
     expect(buttonsOf(cancellationOf(page))).toEqual([])
   })
 
@@ -213,14 +213,14 @@ test.each(bothKinds)('cancelling a valid %s says that LHDN is told, and an uncle
   await page.get('dialog form').trigger('submit')
 
   await vi.waitFor(() => expect(textOf(page.get('dialog [role="alert"]'))).toBe(message))
-  await vi.waitFor(() => expect(textOf(cancellationOf(page))).toContain('to cancel this note, but got no clear answer. The app does not check this by itself.'))
+  await vi.waitFor(() => expect(textOf(cancellationOf(page))).toContain('to cancel this note, but got no clear answer. The app goes on checking by itself.'))
 })
 
-test.each(bothKinds)('an unclear cancellation of a %s says before the deadline that the user has to check it', async (kind) => {
+test.each(bothKinds)('an unclear cancellation of a %s says before the deadline that the app checks it, and that the user can too', async (kind) => {
   const page = await openNote(kind, noteWith(kind, 'valid', accepted, { cancel_requested_at: '2026-12-27T02:10:00Z', cancellable_until: '2026-12-30T02:00:03Z' }))
 
   const text = textOf(cancellationOf(page))
-  expect(text).toContain('to cancel this note, but got no clear answer. The app does not check this by itself. Wait 2 minutes, then use “Check with LHDN”.')
+  expect(text).toContain('to cancel this note, but got no clear answer. The app goes on checking by itself. You can also use “Check with LHDN”, from 2 minutes after the request.')
   expect(text).toMatch(/If it is still valid, cancel it again before 30 Dec(ember)? 2026.*10:00/)
   expect(buttonsOf(cancellationOf(page))).toEqual([`Cancel ${kind}`])
 })
@@ -232,13 +232,32 @@ test.each([['credit note', 'debit note'], ['debit note', 'credit note']] as [Kin
     }))
 
     const text = textOf(cancellationOf(page))
-    expect(text).toContain('The app does not check this by itself. Wait 2 minutes, then use “Check with LHDN”.')
+    expect(text).toContain('The app goes on checking by itself. You can also use “Check with LHDN”, from 2 minutes after the request.')
     expect(text).toMatch(/LHDN allowed cancelling until 30 Dec(ember)? 2026/)
-    expect(text).toContain(`so if this note is still valid, the invoice needs a ${other} instead.`)
+    expect(text).toContain(`, so if this note is still valid, issue a ${other} for the same amount against the original invoice, INV-000001, to reverse it.`)
     expect(text).not.toContain('cancel it again')
-    expect(text).not.toContain('Now the invoice needs')
+    expect(text).not.toContain('To reverse it')
     expect(buttonsOf(cancellationOf(page))).toEqual([])
   })
+
+test.each(bothKinds)('a %s says that the app stopped checking its cancellation', async (kind) => {
+  const page = await openNote(kind, noteWith(kind, 'valid', accepted, {
+    cancel_requested_at: '2026-12-27T02:10:00Z', cancellable_until: '2026-12-30T02:00:03Z', is_too_late_to_cancel: true,
+    cancel_outcome: { type: 'cancel_check_stopped', at: '2026-12-31T02:00:00Z' },
+  }))
+
+  expect(textOf(cancellationOf(page))).toMatch(/The app stopped checking on 31 Dec(ember)? 2026.*10:00.*\. Use “Check with LHDN” to find out\./)
+  expect(textOf(cancellationOf(page))).not.toContain('goes on checking')
+})
+
+test.each(bothKinds)('a %s says that LHDN did not cancel it', async (kind) => {
+  const page = await openNote(kind, noteWith(kind, 'valid', accepted, {
+    cancellable_until: '2026-12-30T02:00:03Z', cancel_outcome: { type: 'not_cancelled', at: '2026-12-27T02:12:00Z' },
+  }))
+
+  expect(textOf(cancellationOf(page))).toMatch(new RegExp(`LHDN did not cancel this ${kind}\\. A check on 27 Dec(ember)? 2026.*10:12.* found that it is still valid\\.`))
+  expect(buttonsOf(cancellationOf(page))).toEqual([`Cancel ${kind}`])
+})
 
 test.each(bothKinds)('a %s that LHDN does not have is not said to be cancelled there', async (kind) => {
   const page = await openNote(kind, noteWith(kind, 'rejected', reasons))

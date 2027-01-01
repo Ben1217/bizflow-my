@@ -87,8 +87,12 @@ async function onCancelled(changed: Invoice) {
         :requested-at="cancellation.requested_at"
         :until="cancellation.until"
         :is-too-late="cancellation.is_too_late"
-        remedy="it needs a credit note"
+        remedy="it needs a credit note instead"
+        :outcome="invoice.cancel_outcome"
       />
+      <p v-else-if="invoice.cancel_outcome?.type === 'not_cancelled'">
+        LHDN did not cancel this invoice. A check on {{ formatDateTime(invoice.cancel_outcome.at) }} found that it is still valid.
+      </p>
       <!-- Not after the deadline of an unclear cancellation, because the invoice may be cancelled and then needs nothing. -->
       <p v-if="!cancellation.requested_at || !cancellation.is_too_late">
         {{ explanation }}

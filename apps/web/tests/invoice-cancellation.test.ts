@@ -3,6 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { readBody, type H3Event } from 'h3'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import InvoicePage from '~/pages/companies/[company]/invoices/[invoice].vue'
+import type { CancelOutcome } from '~/composables/useInvoiceForm'
 import { errorBeside, failWith, field, forceClose, isOpen } from './support'
 
 const companyPath = '/companies/01k00000000000000000company'
@@ -20,7 +21,7 @@ const payment = { id: 'payment-1', amount: '80.00', paid_on: '2026-12-05', metho
 // 17:30 in UTC is already the next day in Malaysia.
 const UNTIL = '2026-12-29T17:30:00.000000Z'
 
-function invoiceWith(status: string, cancellation: Partial<typeof open> = {}, payments: typeof payment[] = []) {
+function invoiceWith(status: string, cancellation: Partial<typeof open> = {}, payments: typeof payment[] = [], outcome: CancelOutcome | null = null) {
   return {
     id: '01k0000000000000000invoice', number: 'INV-000001', status, version: 5, customer_id: 'customer-1', customer_name: 'Kedai Maju',
     issue_date: '2026-12-01', due_date: null, payment_terms: null, notes: null, round_to_five_sen: false,
@@ -28,7 +29,7 @@ function invoiceWith(status: string, cancellation: Partial<typeof open> = {}, pa
     total_excluding_tax: '1000.00', total_tax: '80.00', total_including_tax: '1080.00', rounding: '0.00', total_payable: '1080.00',
     payment_status: status === 'cancelled' ? undefined : 'unpaid', amount_paid: '0.00', balance: '1080.00', payments,
     lhdn: { is_connected: true, uuid: 'DOCUMENT1', submitted_at: null, validated_at: null, errors: [], problem: null, retry_at: null, validation_link: null },
-    cancellation: { ...open, ...cancellation },
+    cancellation: { ...open, ...cancellation }, cancel_outcome: outcome,
   }
 }
 const valid = invoiceWith('valid', { until: UNTIL })
@@ -163,7 +164,7 @@ test('an unclear answer keeps the dialog and the reason, and the page then says 
 
   await vi.waitFor(() => expect(page.get('dialog [role="alert"]').text()).toBe('LHDN gave no clear answer.'))
   expect(field(page, 'Reason').element.value).toBe('Wrong buyer')
-  await vi.waitFor(() => expect(textOf(page)).toContain('The app does not check this by itself.'))
+  await vi.waitFor(() => expect(textOf(page)).toContain('The app goes on checking by itself.'))
   expect(isOpen(page)).toBe(true)
   expect(names(page)).toContain('Check with LHDN')
   expect(names(page)).not.toContain('Record payment')
@@ -172,11 +173,11 @@ test('an unclear answer keeps the dialog and the reason, and the page then says 
 test.each([
   ['before the deadline', { until: UNTIL }, /If it is still valid, cancel it again before 30 Dec(ember)? 2026.*1:30/, 'LHDN allows cancelling this invoice until'],
   ['while the deadline is not known', { until: null }, /cancel it again within 72 hours after LHDN found it valid\./, 'only for 72 hours'],
-])('an unclear cancellation says %s that the user has to check it', async (_, cancellation, next, explanation) => {
+])('an unclear cancellation says %s that the app checks it, and that the user can too', async (_, cancellation, next, explanation) => {
   const page = await openPage(invoiceWith('valid', { requested_at: '2026-12-27T02:00:00.000000Z', ...cancellation }))
 
   expect(textOf(page)).toMatch(/The app asked LHDN on 27 Dec(ember)? 2026.*10:00.* to cancel this invoice, but got no clear answer\./)
-  expect(textOf(page)).toContain('The app does not check this by itself. Wait 2 minutes, then use “Check with LHDN”.')
+  expect(textOf(page)).toContain('The app goes on checking by itself. You can also use “Check with LHDN”, from 2 minutes after the request.')
   expect(textOf(page)).toMatch(next)
   expect(textOf(page)).toContain(explanation)
   expect(names(page)).toEqual(expect.arrayContaining(['Check with LHDN', 'Cancel invoice']))
@@ -185,13 +186,36 @@ test.each([
 test('an unclear cancellation points to a credit note after the deadline, but only when the invoice is still valid', async () => {
   const page = await openPage(invoiceWith('valid', { requested_at: '2026-12-27T02:00:00.000000Z', until: UNTIL, is_too_late: true }))
 
-  expect(textOf(page)).toContain('The app does not check this by itself. Wait 2 minutes, then use “Check with LHDN”.')
+  expect(textOf(page)).toContain('The app goes on checking by itself. You can also use “Check with LHDN”, from 2 minutes after the request.')
   expect(textOf(page)).toMatch(/LHDN allowed cancelling until 30 Dec(ember)? 2026.*1:30.*, so if this invoice is still valid, it needs a credit note instead\./)
   expect(textOf(page)).not.toContain('cancel it again')
   // It may be cancelled, so the page must not say already that it needs a credit note.
   expect(textOf(page)).not.toContain('Now it needs')
   expect(names(page)).toContain('Check with LHDN')
   expect(names(page)).not.toContain('Cancel invoice')
+})
+
+test('says that the app stopped checking, and that the user can still do it', async () => {
+  const page = await openPage(invoiceWith(
+    'valid', { requested_at: '2026-12-27T02:00:00.000000Z', until: UNTIL, is_too_late: true }, [], { type: 'cancel_check_stopped', at: '2026-12-30T18:00:00.000000Z' },
+  ))
+
+  expect(textOf(page)).toMatch(/The app stopped checking on 31 Dec(ember)? 2026.*2:00.*\. Use “Check with LHDN” to find out\./)
+  expect(textOf(page)).toContain('if this invoice is still valid, it needs a credit note instead.')
+  expect(textOf(page)).not.toContain('goes on checking')
+  expect(names(page)).toContain('Check with LHDN')
+})
+
+test.each([
+  ['before the deadline', { until: UNTIL }, 'LHDN allows cancelling this invoice until', true],
+  ['after the deadline', { until: UNTIL, is_too_late: true }, 'Now it needs a credit note instead.', false],
+])('says %s that LHDN did not cancel it, and what is next', async (_, cancellation, next, canCancel) => {
+  const page = await openPage(invoiceWith('valid', cancellation, [], { type: 'not_cancelled', at: '2026-12-27T02:02:00.000000Z' }))
+
+  expect(textOf(page)).toMatch(/LHDN did not cancel this invoice\. A check on 27 Dec(ember)? 2026.*10:02.* found that it is still valid\./)
+  expect(textOf(page)).toContain(next)
+  expect(textOf(page)).not.toContain('no clear answer')
+  expect(names(page).includes('Cancel invoice')).toBe(canCancel)
 })
 
 test('says when LHDN could not be asked, and does not show the invoice as being cancelled', async () => {

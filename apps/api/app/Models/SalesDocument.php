@@ -83,10 +83,10 @@ class SalesDocument extends Model
     private static ?string $correctedId = null;
 
     // From when LHDN found it valid: https://sdk.myinvois.hasil.gov.my/einvoicingapi/03-cancel-document/ (read 2026-12-27)
-    private const HOURS_TO_CANCEL = 72;
+    public const HOURS_TO_CANCEL = 72;
 
     // Longer than one try can take, with two logins and two requests that all time out.
-    private const SECONDS_TO_CANCEL = 120;
+    public const SECONDS_TO_CANCEL = 120;
 
     // The server clock is in UTC, which is still on the day before during the Malaysian morning.
     public const TIME_ZONE = 'Asia/Kuala_Lumpur';

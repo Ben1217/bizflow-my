@@ -113,9 +113,12 @@ class InvoiceController extends Controller
     }
 
     #[Authorize('send', 'invoice')]
-    public function check(Company $company, SalesDocument $invoice, RequestValidation $requestValidation): InvoiceResource
+    public function check(Request $request, Company $company, SalesDocument $invoice, RequestValidation $requestValidation): InvoiceResource
     {
-        return new InvoiceResource($requestValidation->handle($invoice));
+        /** @var User $user */
+        $user = $request->user();
+
+        return new InvoiceResource($requestValidation->handle($invoice, $user));
     }
 
     #[Authorize('cancel', 'invoice')]
