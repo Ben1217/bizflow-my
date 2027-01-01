@@ -4,6 +4,8 @@ export interface CurrentUser {
   abilities: string[]
 }
 
+export const CURRENT_USER_KEY = 'current-user'
+
 export function useCurrentUser() {
-  return useFetch<{ data: CurrentUser }>('/api/auth/me', { key: 'current-user' })
+  return useFetch<{ data: CurrentUser }>('/api/auth/me', { key: CURRENT_USER_KEY })
 }

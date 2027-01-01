@@ -39,6 +39,7 @@ test('shows the name of the current user in the top bar', async () => {
   const layout = await mountLayout()
 
   await vi.waitFor(() => expect(layout.get('header').text()).toContain('Demo Owner'))
+  expect(layout.get('header a').attributes('href')).toBe('/logout')
 })
 
 test('says nobody is signed in when the API answers 401', async () => {

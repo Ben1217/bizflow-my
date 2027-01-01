@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { data, error } = useCurrentUser()
+const isSessionExpired = useSessionExpired()
 
 const menuItems = computed(() => {
   // Until a user can switch companies, the first membership is the current company.
@@ -33,7 +34,16 @@ const userLabel = computed(() => {
   <div class="layout">
     <header class="top-bar">
       <span>InvoiceDesk</span>
-      <span class="user-name">{{ userLabel }}</span>
+      <div class="user">
+        <span class="user-name">{{ userLabel }}</span>
+        <NuxtLink
+          v-if="data"
+          to="/logout"
+          class="log-out"
+        >
+          Log out
+        </NuxtLink>
+      </div>
     </header>
     <nav
       class="side-menu"
@@ -51,6 +61,10 @@ const userLabel = computed(() => {
     <main class="content">
       <slot />
     </main>
+    <SessionExpiredDialog
+      v-if="isSessionExpired && data"
+      :email="data.data.user.email"
+    />
   </div>
 </template>
 
@@ -73,12 +87,33 @@ body {
 .top-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 0.25rem 1rem;
-  padding: 1rem;
+  padding: 0.25rem 1rem;
   border-bottom: 1px solid #d1d5db;
   background: #fff;
   font-weight: 600;
+}
+
+.user {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 1rem;
+}
+
+.log-out {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-height: 44px;
+  color: #1d4ed8;
+  font-weight: 400;
+}
+
+.log-out:focus-visible {
+  outline: 2px solid #1d4ed8;
 }
 
 .user-name {
