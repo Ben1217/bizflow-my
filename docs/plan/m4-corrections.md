@@ -166,17 +166,27 @@ stay open: no sandbox submissions until the owner allows them again. Until then 
 
 ## Small task before Evening 28: check an unclear cancellation automatically
 
-Goal: the 72 hours never run out unnoticed because LHDN gave no clear answer. **Do not start before the owner says yes.**
+Goal: the 72 hours never run out unnoticed because LHDN gave no clear answer.
 
-Today the app looks once, right after the unclear answer. After that, only the user can find out with "Check with LHDN".
+Before this, the app looked once, right after the unclear answer. After that, only the user could find out with "Check with LHDN".
 
-- [ ] Let the scheduler check invoices, credit notes and debit notes with an unclear cancellation, from 2 minutes after the request.
-- [ ] Reuse `SettleCancellation`, which only reads at LHDN. Never send the cancellation again automatically.
-- [ ] When LHDN cancelled it, finish the cancellation in the app. When it is still valid, clear the request and tell the user to cancel
+- [x] Let the scheduler check invoices, credit notes and debit notes with an unclear cancellation, from 2 minutes after the request.
+- [x] Reuse `SettleCancellation`, which only reads at LHDN. Never send the cancellation again automatically.
+- [x] When LHDN cancelled it, finish the cancellation in the app. When it is still valid, clear the request and tell the user to cancel
   it again before the deadline.
-- [ ] Wait longer between checks when LHDN or Redis is down, and stay within the limits of LHDN.
-- [ ] Change the text on the invoice and note pages, which now says that the app does not check by itself.
-- [ ] Test it with the fake server: cancelled, still valid, no answer, and two checks at the same moment.
+- [x] Wait longer between checks when LHDN or Redis is down, and stay within the limits of LHDN.
+- [x] Change the text on the invoice and note pages, which now says that the app does not check by itself.
+- [x] Test it with the fake server: cancelled, still valid, no answer, and two checks at the same moment.
+
+How it works now:
+
+- The checks come 2, 4, 8, 16, 32 and 64 minutes after the request, and then every hour. They stop 24 hours after the deadline.
+- Each company asks about at most 5 documents a minute. LHDN recommends at most 300 of these requests a minute for each client ID
+  (https://sdk.myinvois.hasil.gov.my/einvoicingapi/06-get-submission/, read 2027-01-01).
+- The person who asked to cancel gets an email when it is still valid, 12 hours before the deadline when there is no answer, and when the
+  app stops. Somebody who left the company is replaced by the person who issued the invoice. Each comes once for each request.
+- Whoever got one of the last two also hears when it turns out to be cancelled, so that they do not issue a note that is not needed.
+- Nobody gets an email about what they just found out themselves with "Check with LHDN".
 
 **Done when:** a cancellation whose answer was lost is settled without a click.
 
