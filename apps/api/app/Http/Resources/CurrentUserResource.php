@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources;
 
-use App\Auth\DevelopmentActor;
 use App\Models\Company;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -28,8 +27,8 @@ class CurrentUserResource extends JsonResource
                 'id' => $company->id,
                 'name' => $company->name,
             ]),
-            // The development actor may do everything. M6 replaces this with the real role rules.
-            'abilities' => DevelopmentActor::isActive() ? ['*'] : [],
+            // An owner may do everything, and until other roles exist everyone is an owner.
+            'abilities' => ['*'],
         ];
     }
 }

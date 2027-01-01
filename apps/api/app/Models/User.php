@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\CompanyRole;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -36,6 +37,11 @@ class User extends Authenticatable
     public function belongsToCompany(Company $company): bool
     {
         return $this->companies()->whereKey($company->id)->exists();
+    }
+
+    public function owns(Company $company): bool
+    {
+        return $this->companies()->whereKey($company->id)->wherePivot('role', CompanyRole::Owner)->exists();
     }
 
     /**

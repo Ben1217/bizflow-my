@@ -84,6 +84,12 @@ export function useInvoiceRefresh<AnyDocument extends Invoice | Note>(
 
   watch(isWaiting, plan)
   watch(() => invoice.value?.status, startFast)
+  watch(useSessionExpired(), (isExpired) => {
+    if (!isExpired) {
+      isOver = false
+      plan()
+    }
+  })
   onMounted(() => {
     document.addEventListener('visibilitychange', onVisibilityChange)
     startFast()

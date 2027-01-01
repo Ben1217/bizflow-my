@@ -6,6 +6,7 @@ use App\Models\CompanyMember;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
@@ -14,7 +15,10 @@ use Tests\Support\ScopedRecord;
 uses(RefreshDatabase::class);
 
 // Every other protected route must carry the company in its address.
-const ROUTES_WITHOUT_COMPANY = ['GET api/health', 'GET api/auth/me'];
+const ROUTES_WITHOUT_COMPANY = [
+    'GET api/health', 'GET api/auth/me', 'POST api/auth/login', 'POST api/auth/logout',
+    'POST api/auth/forgot-password', 'POST api/auth/reset-password',
+];
 
 const COMPANY_PREFIX = 'api/companies/{company}';
 
@@ -22,6 +26,17 @@ function memberOf(Company $company): User
 {
     $user = User::factory()->create();
     $user->companies()->attach($company, ['role' => CompanyRole::Owner]);
+
+    return $user;
+}
+
+/**
+ * An owner may do everything, so this member has a role that the app does not know.
+ */
+function memberWithoutPermissions(Company $company): User
+{
+    $user = memberOf($company);
+    DB::table('company_members')->where('user_id', $user->id)->update(['role' => 'none']);
 
     return $user;
 }
@@ -133,7 +148,7 @@ function routeRecords(Company $company): array
 function routesWithoutPermissionCheck(Company $company, array $records): array
 {
     return collect(apiRoutes())
-        ->except('GET api/health')
+        ->except(ROUTES_WITHOUT_COMPANY)
         ->reject(fn (array $route): bool => test()
             ->json($route['method'], companyUrl($route['uri'], $company->id, $records))
             ->status() === 403)
@@ -143,7 +158,7 @@ function routesWithoutPermissionCheck(Company $company, array $records): array
 
 test('every protected route checks permission', function () {
     $company = Company::factory()->create(COMPANY_DETAILS);
-    $this->actingAs(memberOf($company));
+    $this->actingAs(memberWithoutPermissions($company));
 
     expect(routesWithoutPermissionCheck($company, routeRecords($company)))->toBe([]);
 });
@@ -156,7 +171,7 @@ test('the permission check walk reaches routes with a record in the address', fu
         Route::get('/checked/{record}', $action)->middleware('can:view,record');
         Route::get('/unchecked/{record}', $action);
     });
-    $this->actingAs(memberOf($company));
+    $this->actingAs(memberWithoutPermissions($company));
 
     expect(routesWithoutPermissionCheck($company, [...routeRecords($company), 'record' => $record->id]))
         ->toBe(['GET '.COMPANY_PREFIX.'/unchecked/{record}']);

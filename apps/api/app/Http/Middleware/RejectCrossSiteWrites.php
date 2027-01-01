@@ -9,7 +9,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Stops other websites from changing data through a visitor's browser, including with plain HTML forms.
  *
- * This is not the full CSRF protection. That arrives with the session login in M6.
+ * Sanctum checks this too, but only for requests with a session. This one also covers the others, such as a login that
+ * another site starts.
  */
 class RejectCrossSiteWrites
 {
