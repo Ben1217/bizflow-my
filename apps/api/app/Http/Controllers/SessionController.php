@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\LoginRequest;
 use App\Models\User;
 use Illuminate\Auth\SessionGuard;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
@@ -44,6 +45,7 @@ class SessionController extends Controller
 
     private function guard(): SessionGuard
     {
+        /** @var Guard $guard its class depends on AUTH_DRIVER, but PHPStan would only know the one that is set now */
         $guard = Auth::guard(self::GUARD);
         abort_unless($guard instanceof SessionGuard, Response::HTTP_CONFLICT, 'There is no login while AUTH_DRIVER is dev.');
 
