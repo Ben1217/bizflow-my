@@ -2,7 +2,7 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { setResponseStatus, type H3Event } from 'h3'
 import { beforeEach, expect, test, vi } from 'vitest'
-import HealthPage from '~/pages/index.vue'
+import HealthPage from '~/pages/health.vue'
 
 const respond = vi.fn<(event: H3Event) => unknown>()
 registerEndpoint('/api/health', event => respond(event))

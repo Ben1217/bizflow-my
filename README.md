@@ -46,6 +46,7 @@ in `apps/api/.env`, every request runs as the demo owner without a login. The ap
 | Address | What it is |
 | --- | --- |
 | <http://localhost:8080> | The app |
+| <http://localhost:8080/health> | Whether MySQL and Redis answer |
 | <http://localhost:8080/horizon> | Background jobs |
 | <http://localhost:8025> | Emails the app sends, none of which leave your computer |
 
@@ -266,7 +267,10 @@ Sending invoices was tested in LHDN's sandbox only, and never in production. An 
   before the 72 hours end, and when the app stops asking. Whoever got one of the last two also hears when it is cancelled after all.
   Nobody gets an email about what they just found out with the button
 - An invoice list with the payment status, status tabs, search and a button that duplicates an invoice
+- A dashboard, which opens after the login: what is owed and overdue, the sales and payments of the last 6 months, the invoices
+  and refused notes that need the user, and the latest 5 invoices. Sales are before tax, with debit notes added and credit notes taken off in the month of the note.
+  Cancelled, rejected and invalid documents do not count, and neither do voided payments. Months and due dates follow Malaysian time
 - Each company sees only its own data
 
-Not built yet: looking up a TIN, cancelling an invoice or note before LHDN has a result, a dashboard,
+Not built yet: looking up a TIN, cancelling an invoice or note before LHDN has a result,
 a screen for the audit log, and roles.

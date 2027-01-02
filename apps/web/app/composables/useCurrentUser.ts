@@ -7,5 +7,6 @@ export interface CurrentUser {
 export const CURRENT_USER_KEY = 'current-user'
 
 export function useCurrentUser() {
-  return useFetch<{ data: CurrentUser }>('/api/auth/me', { key: CURRENT_USER_KEY })
+  // The layout and the start page ask at the same moment, and one answer is enough for both.
+  return useFetch<{ data: CurrentUser }>('/api/auth/me', { key: CURRENT_USER_KEY, dedupe: 'defer' })
 }

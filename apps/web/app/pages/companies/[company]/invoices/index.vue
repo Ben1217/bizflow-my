@@ -1,19 +1,4 @@
 <script setup lang="ts">
-interface InvoiceRow {
-  id: string
-  // Empty until the invoice is issued.
-  number: string | null
-  status: InvoiceStatus
-  needs_attention: boolean
-  customer_name: string | null
-  issue_date: string | null
-  due_date: string | null
-  total_payable: string
-  // Missing on a draft.
-  payment_status?: PaymentStatus
-  updated_at: string
-}
-
 const paths = useCompanyPaths()
 const route = useRoute()
 const { list, error, isLoading, refresh } = usePagedList<InvoiceRow>(`${paths.api}/invoices`, ['status', 'search'])
@@ -30,11 +15,6 @@ const emptyMessage = computed(() => {
   }
   return route.query.status ? 'There are no invoices with this status.' : 'There are no invoices yet.'
 })
-
-/** Tells a screen reader which invoice a link or button belongs to. */
-function nameOf({ number, customer_name: customer }: InvoiceRow) {
-  return number ?? (customer ? `the draft for ${customer}` : 'the draft without a customer')
-}
 
 useSeoMeta({ title: 'Invoices - InvoiceDesk' })
 </script>
@@ -147,7 +127,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
               <td class="actions">
                 <NuxtLink
                   :to="`${paths.page}/invoices/${invoice.id}`"
-                  :aria-label="`Open ${nameOf(invoice)}`"
+                  :aria-label="`Open ${invoiceName(invoice)}`"
                   class="link"
                 >
                   Open
@@ -155,7 +135,7 @@ useSeoMeta({ title: 'Invoices - InvoiceDesk' })
                 <button
                   type="button"
                   :disabled="isPending"
-                  :aria-label="`Duplicate ${nameOf(invoice)}`"
+                  :aria-label="`Duplicate ${invoiceName(invoice)}`"
                   @click="duplicate(invoice.id)"
                 >
                   Duplicate

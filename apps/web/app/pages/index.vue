@@ -1,89 +1,47 @@
 <script setup lang="ts">
-// Temporary page: proves the browser reaches Laravel, MySQL and Redis through the proxy.
-interface Health {
-  status: 'ok' | 'error'
-  services: { mysql: boolean, redis: boolean }
-}
+// The start page after the login. It only leads on to the dashboard of the current company.
+const { data, error, refresh } = useCurrentUser()
 
-const { data, error, status, refresh } = useFetch<Health>('/api/health', {
-  // A failing service answers 503 with a body that says which one, so keep the body.
-  ignoreResponseError: true,
-})
+// Until a user can switch companies, the first membership is the current company.
+watch(() => data.value?.data.companies[0], (company) => {
+  if (company) {
+    navigateTo(`/companies/${company.id}`, { replace: true })
+  }
+}, { immediate: true })
 
-const isPending = computed(() => status.value === 'idle' || status.value === 'pending')
-
-// The proxy answers with an empty body when Laravel itself is down.
-const services = computed(() => {
-  const result = error.value ? undefined : data.value?.services
-  return result && [
-    { name: 'MySQL', isUp: result.mysql },
-    { name: 'Redis', isUp: result.redis },
-  ]
-})
-
-useSeoMeta({ title: 'System health - InvoiceDesk' })
+useSeoMeta({ title: 'InvoiceDesk' })
 </script>
 
 <template>
   <section>
-    <h1>System health</h1>
-    <div aria-live="polite">
-      <p v-if="isPending">
-        Checking…
+    <h1>InvoiceDesk</h1>
+    <div v-if="error">
+      <p role="alert">
+        Your companies could not be loaded.
       </p>
-      <ul
-        v-else-if="services"
-        class="services"
+      <button
+        type="button"
+        @click="refresh()"
       >
-        <li
-          v-for="service in services"
-          :key="service.name"
-          :class="service.isUp ? 'up' : 'down'"
-        >
-          {{ service.name }}: {{ service.isUp ? 'OK' : 'Not answering' }}
-        </li>
-      </ul>
-      <p
-        v-else
-        class="down"
-      >
-        The API could not be reached.
-      </p>
+        Try again
+      </button>
     </div>
-    <button
-      type="button"
-      :disabled="isPending"
-      @click="refresh()"
+    <p
+      v-else-if="data && data.data.companies.length === 0"
+      aria-live="polite"
     >
-      Check again
-    </button>
+      You do not belong to a company yet.
+    </p>
+    <p
+      v-else
+      aria-live="polite"
+    >
+      Loading…
+    </p>
   </section>
 </template>
 
 <style scoped>
-.services {
-  padding: 0;
-  list-style: none;
-}
-
-.up,
-.down {
-  max-width: 20rem;
-  margin: 0 0 0.5rem;
-  padding: 0.75rem;
-  border-radius: 0.375rem;
-}
-
-.up {
-  background: #dcfce7;
-  color: #14532d;
-}
-
-.down {
-  background: #fee2e2;
-  color: #7f1d1d;
-}
-
 button {
   min-height: 44px;
   padding: 0 1rem;
